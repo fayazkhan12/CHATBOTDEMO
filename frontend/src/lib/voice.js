@@ -43,11 +43,43 @@ export function voiceSupported() {
   return !!getSR();
 }
 
+// Phones and tablets. Their recognisers behave differently from desktop Chrome:
+//  - Android Chrome in continuous mode repeats what was already said in every new result ("mujhe mujhe jaipur mujhe jaipur hotel")
+//  - iPhone / iPad Safari has no real continuous mode, and may refuse to start again without a tap
+// so on a phone one sentence is one recognition session, and the session ends by itself when the visitor stops talking.
+export function isMobileDevice(nav) {
+  const n = nav || (typeof window !== "undefined" ? window.navigator : null);
+  if (!n) return false;
+  const ua = String(n.userAgent || "");
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  return /Macintosh/i.test(ua) && Number(n.maxTouchPoints || 0) > 1;        // iPadOS says it is a Mac
+}
+
+// The text of a result list. A piece that repeats the text before it (Android) replaces it instead of being added to it.
+export function joinResults(pieces) {
+  let acc = "";
+  for (const raw of pieces) {
+    const p = String(raw || "").trim();
+    if (!p) continue;
+    const a = acc.toLowerCase();
+    const q = p.toLowerCase();
+    if (!acc) acc = p;
+    else if (q.startsWith(a)) acc = p;                // "mujhe jaipur" then "mujhe jaipur me hotel"
+    else if (a.endsWith(q) || a.includes(q)) continue; // the same words again
+    else acc = `${acc} ${p}`;
+  }
+  return acc;
+}
+
+// Set once the microphone has really worked on this page: a later refusal is then the browser wanting a tap, not a blocked mic.
+let micWorked = false;
+
 const STOP_MESSAGES = {
   denied: "Microphone access is blocked. Allow the microphone in your browser settings, or type your message.",
   "no-device": "No microphone was found on this device.",
   network: "Voice recognition lost its connection. Check your internet and try again.",
   idle: "I did not hear anything, so the mic turned off. Tap it and speak again.",
+  tap: "Tap the mic to answer.",
   done: "",
   unstable: "Voice input keeps disconnecting on this device. Please type your message, or try Chrome.",
   lang: "This language is not available for voice in this browser. Pick another language.",
@@ -124,9 +156,11 @@ export function createVoiceEngine({
   idleMs = 120000,
   resumeDelayMs = 600,
   once = false,
+  mobile = isMobileDevice(),
 }) {
   const SR = getSR();
   if (!SR) return null;
+  const single = !!(once && mobile);      // one sentence per session (see isMobileDevice)
 
   let curLang = lang || "en-IN";
   let wantOn = false;
@@ -141,6 +175,7 @@ export function createVoiceEngine({
   let quickEnds = 0;
   let netErrors = 0;
   let startedAt = 0;
+  let captureRetries = 0;
   let silenceTimer = null;
   let idleTimer = null;
   let restartTimer = null;
@@ -176,7 +211,7 @@ export function createVoiceEngine({
     const r = rec;
     rec = null;
     if (r) {
-      r.onresult = null; r.onerror = null; r.onend = null;
+      r.onresult = null; r.onerror = null; r.onend = null; r.onaudiostart = null;
       try { r.abort(); } catch (e) { /* ignore */ }
     }
   }
@@ -202,7 +237,7 @@ export function createVoiceEngine({
     const r = new SR();
     rec = r;
     r.lang = curLang;
-    r.continuous = true;
+    r.continuous = !single;
     r.interimResults = true;
     r.maxAlternatives = 1;
     seen = 0;
@@ -212,22 +247,34 @@ export function createVoiceEngine({
       if (r !== rec) return;
       netErrors = 0;
       armIdle();
-      let text = "";
+      micWorked = true;
+      captureRetries = 0;
+      const pieces = [];
+      let final = e.results.length > 0;
       for (let i = base; i < e.results.length; i += 1) {
-        text += `${e.results[i][0].transcript} `;
+        pieces.push(e.results[i][0].transcript);
+        if (!e.results[i].isFinal) final = false;
       }
       seen = e.results.length;
-      lastText = text.trim();
+      lastText = joinResults(pieces);
       emitInterim(lastText);
       clearTimeout(silenceTimer);
-      if (lastText) silenceTimer = setTimeout(flush, silenceMs);
+      if (!lastText) return;
+      // On a phone the recogniser itself decides that the sentence is over: send it at once, a short wait only for a late word.
+      silenceTimer = setTimeout(flush, single && final ? 250 : silenceMs);
     };
+
+    r.onaudiostart = () => { if (r === rec) micWorked = true; };
 
     r.onerror = (e) => {
       if (r !== rec) return;
       const code = e && e.error;
-      if (code === "not-allowed" || code === "service-not-allowed") finish("denied");
-      else if (code === "audio-capture") finish("no-device");
+      if (code === "not-allowed" || code === "service-not-allowed") finish(micWorked ? "tap" : "denied");
+      else if (code === "audio-capture") {
+        // a phone that has just played the reply may need a moment before the mic is free again
+        if (micWorked && captureRetries < 2) { captureRetries += 1; return; }
+        finish(micWorked ? "tap" : "no-device");
+      }
       else if (code === "language-not-supported") finish("lang");
       else if (code === "network") {
         netErrors += 1;
@@ -244,7 +291,8 @@ export function createVoiceEngine({
       const lived = Date.now() - startedAt;
       quickEnds = lived < 1000 ? quickEnds + 1 : 0;
       if (quickEnds >= 5) { finish("unstable"); return; }
-      restartTimer = setTimeout(startRec, Math.min(250 * (quickEnds + 1), 1500));
+      const wait = captureRetries ? 600 : Math.min(250 * (quickEnds + 1), 1500);
+      restartTimer = setTimeout(startRec, wait);
     };
 
     startedAt = Date.now();
@@ -252,6 +300,7 @@ export function createVoiceEngine({
       r.start();
     } catch (e) {
       rec = null;
+      if (e && e.name === "NotAllowedError") { finish(micWorked ? "tap" : "denied"); return; }
       restartTimer = setTimeout(startRec, 500);
     }
   }
