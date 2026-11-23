@@ -497,6 +497,8 @@ def _filters_label(f: Dict[str, Any]) -> str:
     bits += [str(a).lower() for a in f.get("amenities") or []]
     if f.get("hotel_name"):
         bits.append(f"name '{_safe(f['hotel_name'], 40)}'")
+    if f.get("min_review"):
+        bits.append(f"guest rating {f['min_review']}+")
     if f.get("order") == "costly":
         bits.append("costliest first")
     elif f.get("order") == "stars":
@@ -516,7 +518,7 @@ async def _search(s: Dict[str, Any], page: int = 1, lead: str = "") -> Dict[str,
         budget=c.get("maxPrice") or None, budget_min=c.get("minPrice") or None, area=c.get("area") if not point else None,
         lat=point.get("lat"), lng=point.get("long"), near_label=point.get("label"), page=page, lang="en",
         stars=f.get("stars"), free_cancel=f.get("free_cancel"), breakfast=f.get("breakfast"), property_type=f.get("property"),
-        amenities=f.get("amenities"), hotel_name=f.get("hotel_name"), order=f.get("order"))
+        amenities=f.get("amenities"), hotel_name=f.get("hotel_name"), min_review=f.get("min_review"), order=f.get("order"))
     s["step"] = "RESULTS"
     s["page"] = page
     live = await D["hotels"](req)
@@ -823,7 +825,7 @@ async def _handle(s: Dict[str, Any], message: str, value: Any) -> Dict[str, Any]
         found, clear = D["filters_in_text"](t)
         if found or clear:
             merged = D["merge_filters"](dict(c.get("filters") or {}), found, clear)
-            c["filters"] = {k: v for k, v in merged.items() if k in ("stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "order")}
+            c["filters"] = {k: v for k, v in merged.items() if k in ("stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "min_review", "order")}
             return await _search(s, 1, "Filters cleared." if (clear and not found) else "")
         b = parse_budget(t, c.get("nights") or 1, need_cue=True)
         if b:

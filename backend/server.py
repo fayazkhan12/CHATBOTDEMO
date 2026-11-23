@@ -39,9 +39,11 @@ from starlette.middleware.cors import CORSMiddleware
 
 try:
     import chat_memory as cmem
+    import chat_rooms
     import geo
 except ImportError:  # the app was started from the repo root as backend.server
     from backend import chat_memory as cmem
+    from backend import chat_rooms
     from backend import geo
 
 # backend -> AI chatbot -> modules -> src -> project root
@@ -221,6 +223,7 @@ class SearchRequest(BaseModel):
     property_type: Optional[str] = Field(None, max_length=20)
     amenities: Optional[List[str]] = Field(None, max_length=6)
     hotel_name: Optional[str] = Field(None, max_length=60)
+    min_review: Optional[float] = Field(None, ge=1, le=5)      # the guests' rating out of 5 ("4+ rating wale"), not the star class
     order: Optional[Literal["cheap", "costly", "stars"]] = None
     # a point the hotels are measured from: the visitor's own location ("mere paas") or a pincode; nearest first
     lat: Optional[float] = Field(None, ge=5, le=38)
@@ -517,6 +520,8 @@ def _filter_params(req: "SearchRequest") -> Dict[str, Any]:
         out["amenities"] = ",".join(f["amenities"])
     if f.get("hotel_name"):
         out["hotelName"] = f["hotel_name"]
+    if f.get("min_review"):
+        out["minReviewRating"] = f["min_review"]      # the company drops hotels with no guest rating, or a lower one
     if f.get("order") == "costly":
         out["sortBy"], out["sortOrder"] = "price", "desc"
     elif f.get("order") == "stars":
@@ -657,6 +662,35 @@ def _room_plan(req: SearchRequest) -> List[Dict[str, Any]]:
     return plan
 
 
+# The same city, dates and guests searched again within a few minutes (a filter, a budget, "aur dikhao", the step chatbot, another
+# visitor) reuses the company's search instead of starting a new one: a new search takes 10-40 s on the dev server, a reuse ~1 s.
+# The company keeps a search for an hour (SEARCH_TTL in its code); prices are taken as fresh for SEARCH_CACHE_TTL.
+SEARCH_CACHE_TTL = int(os.environ.get("HOTEL_SEARCH_CACHE_S", "900"))
+SEARCH_CACHE_MAX = 300
+_SEARCH_CACHE: Dict[str, Tuple[str, float]] = {}
+_SEARCH_LOCKS: Dict[str, asyncio.Lock] = {}
+
+
+def _search_key(payload: Dict[str, Any]) -> str:
+    return hashlib.sha1(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def _cached_search(key: str) -> str:
+    hit = _SEARCH_CACHE.get(key)
+    if hit and time.time() - hit[1] < SEARCH_CACHE_TTL:
+        return hit[0]
+    _SEARCH_CACHE.pop(key, None)
+    return ""
+
+
+def _keep_search(key: str, sid: str) -> None:
+    _SEARCH_CACHE[key] = (sid, time.time())
+    if len(_SEARCH_CACHE) > SEARCH_CACHE_MAX:
+        for k, _ in sorted(_SEARCH_CACHE.items(), key=lambda kv: kv[1][1])[: len(_SEARCH_CACHE) - SEARCH_CACHE_MAX]:
+            _SEARCH_CACHE.pop(k, None)
+            _SEARCH_LOCKS.pop(k, None)
+
+
 async def _akbar_hotels(req: SearchRequest) -> Optional[Dict[str, Any]]:
     """Real hotels from api-dev. Returns {"items", "total", "page"} or None."""
     try:
@@ -685,30 +719,9 @@ async def _akbar_hotels(req: SearchRequest) -> Optional[Dict[str, Any]]:
 
         sid = ""
         data: Dict[str, Any] = {}
+        key = _search_key(payload)
         # the company dev server sometimes takes 30 s+ to start a search: 45 s before giving up, and one more try
         async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as c:
-            for attempt in range(2):            # a hiccup of the company server: one more try before giving up
-                try:
-                    r = await c.post(f"{HOTEL_API_BASE}/search", json=payload)
-                except httpx.HTTPError as exc:
-                    logger.warning("Hotel search start failed: %s", type(exc).__name__)
-                    r = None
-                if r is not None and r.status_code == 200:
-                    started = r.json()
-                    msg = started.get("message")   # the company API puts the search id in `message` (and a text in `data`); accept either
-                    if not isinstance(msg, dict):
-                        msg = started.get("data")
-                    sid = msg.get("searchId") if isinstance(msg, dict) else ""
-                    if sid:
-                        break
-                    logger.warning("No searchId in response")
-                elif r is not None:
-                    logger.warning("Hotel search start non-200: %s %s", r.status_code, r.text[:200])
-                if attempt == 0:
-                    await asyncio.sleep(3)
-            if not sid:
-                return _hotel_fail("down", req)
-
             filters = _filter_params(req)
 
             async def fetch(page: int, limit: int = PAGE_SIZE, lo: Optional[float] = None, hi: Optional[float] = None,
@@ -727,20 +740,64 @@ async def _akbar_hotels(req: SearchRequest) -> Optional[Dict[str, Any]]:
                     return None
                 return rr.json().get("data") or {}
 
-            for attempt in range(12):
-                await asyncio.sleep(3)
-                d = await fetch(1, raw=True)
-                if not d:
-                    continue
-                data = d
-                if d.get("items") and d.get("status") == "completed":
-                    break
-                if d.get("items") and attempt >= 4:
-                    break
+            async def reuse() -> bool:
+                nonlocal sid, data
+                sid = _cached_search(key)
+                if not sid:
+                    return False
+                try:
+                    d = await fetch(1, raw=True)
+                except httpx.HTTPError:
+                    d = None
+                if d and d.get("items"):
+                    data = d
+                    logger.info("Hotel search reused (searchId=%s)", sid)
+                    return True
+                _SEARCH_CACHE.pop(key, None)       # gone on the company side: start a new one
+                sid = ""
+                return False
 
-            if not data.get("items"):
-                logger.warning("Hotel search finished with no items (searchId=%s)", sid)
-                return _hotel_fail("none", req)
+            # two visitors (or two quick messages) with the same search wait for one start instead of starting two
+            lock = _SEARCH_LOCKS.setdefault(key, asyncio.Lock())
+            async with lock:
+                if not await reuse():
+                    for attempt in range(2):            # a hiccup of the company server: one more try before giving up
+                        try:
+                            r = await c.post(f"{HOTEL_API_BASE}/search", json=payload)
+                        except httpx.HTTPError as exc:
+                            logger.warning("Hotel search start failed: %s", type(exc).__name__)
+                            r = None
+                        if r is not None and r.status_code == 200:
+                            started = r.json()
+                            msg = started.get("message")   # the company API puts the search id in `message` (and a text in `data`); accept either
+                            if not isinstance(msg, dict):
+                                msg = started.get("data")
+                            sid = msg.get("searchId") if isinstance(msg, dict) else ""
+                            if sid:
+                                break
+                            logger.warning("No searchId in response")
+                        elif r is not None:
+                            logger.warning("Hotel search start non-200: %s %s", r.status_code, r.text[:200])
+                        if attempt == 0:
+                            await asyncio.sleep(3)
+                    if not sid:
+                        return _hotel_fail("down", req)
+
+                    for attempt in range(12):
+                        await asyncio.sleep(3)
+                        d = await fetch(1, raw=True)
+                        if not d:
+                            continue
+                        data = d
+                        if d.get("items") and d.get("status") == "completed":
+                            break
+                        if d.get("items") and attempt >= 4:
+                            break
+
+                    if not data.get("items"):
+                        logger.warning("Hotel search finished with no items (searchId=%s)", sid)
+                        return _hotel_fail("none", req)
+                    _keep_search(key, sid)      # a search still filling up is kept too: the company goes on adding hotels to it
 
             total = int((data.get("pagination") or {}).get("total") or len(data["items"]))
             city_label = str((pick or {}).get("label") or req.destination)
@@ -1908,12 +1965,31 @@ _PROPERTY_TEXT = {"GuestHouse": r"guest\s*-?\s*house|गेस्ट\s*हाउ
                   "Homestay": r"home\s*-?\s*stay|होमस्टे", "Apartment": r"apartment|अपार्टमेंट"}
 _ORDER_TEXT = (
     ("costly", r"sabse\s*(?:me?h?e?n?ga|mah?e?n?ga|costly|expensive)|mehe?nge\s*(?:wale\s*)?pehle|costliest|most\s*expensive|expensive\s*(?:first|pehle)|high\s*to\s*low|महंगे\s*पहले"),
-    ("stars", r"(?:zyada|jyada|most|highest|top|best)\s*stars?|stars?\s*(?:wise|ke\s*hisaab)|best\s*rated|top\s*rated"),
+    ("stars", r"(?:zyada|jyada|most|highest|top|best)\s*stars?|stars?\s*(?:wise|ke\s*hisaab)"),
     ("cheap", r"saste\s*(?:wale\s*)?pehle|cheapest\s*first|low\s*to\s*high|सस्ते\s*पहले"),
 )
 _CLEAR_FILTERS = re.compile(r"filters?\s*(?:ko\s*)?(?:hata|nikal|remove|clear|band|off|reset|mat\s*lagao)|(?:remove|clear|reset|no)\s*(?:all\s*|the\s*)?filters?|bina\s*filters?|without\s*(?:any\s*)?filters?|filters?\s*ke\s*bina|फ़?फिल्टर\s*हटा", re.I)
 # a request to show / narrow the list, not a question about one hotel ("is hotel me parking hai?")
 _FILTER_ASK = re.compile(r"dikha|dikhao|dikhaa|show|wale|wala|wali|waale|chahiye|chaiye|filter|only|sirf|lagao|laga\s*do|with\b|ke\s*saath|sort|pehle|first|दिखा|वाले|चाहिए", re.I)
+
+
+# the guests' rating out of 5: "4+ rating", "4.5 rated", "rating 4 se upar", "top rated", "achhe reviews wale"
+_RV_NUM = r"([1-4](?:\.\d)?|5(?:\.0)?)"
+_REVIEW_AFTER = re.compile(r"(?<![\d.])" + _RV_NUM + r"(?:\s*/\s*5)?\s*\+?\s*(?:(?:ya|or|and|aur)\s*(?:usse\s*|us\s*se\s*)?(?:upar|above|more)\s*|(?:se|ke)\s*(?:upar|zyada|jyada)\s*|plus\s*)?"
+                           r"(?:ki\s*|wali\s*|wale\s*|ke\s*)?(?:guest\s*|user\s*|customer\s*)?(?:ratings?|rated|reviews?|रेटिंग)", re.I)
+_REVIEW_BEFORE = re.compile(r"(?:guest\s*|user\s*|customer\s*)?(?:ratings?|reviews?|रेटिंग)\s*(?:of\s*|above\s*|over\s*|at\s*least\s*|min(?:imum)?\s*|kam\s*se\s*kam\s*|>\s*=?\s*)?"
+                            + _RV_NUM + r"(?![\d.])(?!\s*-?\s*(?:stars?|स्टार))", re.I)
+_REVIEW_GOOD = re.compile(r"top\s*-?\s*rated|best\s*-?\s*rated|highly\s*rated|high(?:est)?\s*ratings?|achh?[ei]\s*(?:reviews?|ratings?)|good\s*(?:reviews?|ratings?)|अच्छी\s*रेटिंग", re.I)
+
+
+def _review_in_text(t: str) -> Optional[float]:
+    for rx in (_REVIEW_AFTER, _REVIEW_BEFORE):
+        m = rx.search(t)
+        if m:
+            v = round(float(m.group(1)), 1)
+            if 1 <= v <= 5:
+                return v
+    return 4.0 if _REVIEW_GOOD.search(t) else None
 
 
 def _star_n(v: str) -> int:
@@ -1951,6 +2027,9 @@ def _filters_in_text(user_text: str) -> Tuple[Dict[str, Any], bool]:
     prop = next((name for name, rx in _PROPERTY_TEXT.items() if re.search(rx, t, re.I)), None)
     if prop:
         found["property"] = prop
+    review = _review_in_text(t)
+    if review:
+        found["min_review"] = int(review) if review == int(review) else review
     order = next((name for name, rx in _ORDER_TEXT if re.search(rx, t, re.I)), None)
     if order:
         found["order"] = order
@@ -2486,6 +2565,7 @@ SYSTEM_PROMPT = (
     "\"property\":\"GuestHouse|Resort|Hostel|Homestay|Apartment|Villa|Palace|Hotel\" for a kind of stay, "
     "\"amenities\":[from: \"Swimming Pool\",\"Internet\",\"Parking\",\"Fitness Facility\",\"Spa\",\"Restaurant\",\"Bar\",\"Airport Shuttle\",\"Elevator\",\"Room Service\",\"Laundry Services\"] "
     "(wifi = Internet, gym = Fitness Facility, lift = Elevator), \"hotel_name\":\"...\" when they look for one hotel by its name, "
+    "\"min_review\":4 for the GUESTS' rating out of 5 ('4+ rating wale', 'top rated', 'achhe reviews'; never the same as stars), "
     "and \"order\":\"costly\" (costliest first) | \"stars\" (most stars first) | \"cheap\" (cheapest first, the default). "
     "When hotels are already on screen and the visitor asks to filter or sort them ('free cancellation wale dikhao', 'pool wala', 'sabse mehenge pehle', 'Hotel C9 dikhao'), "
     "write the SAME hotel block again (same city, dates, guests and budget) with these keys, and say in one short line which filter is on. "
@@ -2725,6 +2805,22 @@ async def _answer(contents: list, system_text: str, named: str, today: date, tri
         return cmem.fixed("ask_city", lang), None
 
 
+async def _rooms_text(row: Dict[str, Any], lang: str) -> str:
+    live = globals().get("_hotel_live")
+    if live is None:
+        return chat_rooms.rooms_reply(row, None, lang, "down")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(25.0, connect=8.0)) as cl:
+            details = await live.fetch_details(cl, live._base(), row["sid"], row["hid"], row.get("nights"))
+    except Exception as exc:
+        status = getattr(exc, "status", None)
+        logger.warning("Chat rooms failed: %s %s", type(exc).__name__, status)
+        return chat_rooms.rooms_reply(row, None, lang, "expired" if status == 410 else "down")
+    if details.get("rooms") is None or (not details.get("rooms") and any("rooms unavailable" in w for w in details.get("warnings") or [])):
+        return chat_rooms.rooms_reply(row, None, lang, "down")
+    return chat_rooms.rooms_reply(row, details, lang)
+
+
 @api.post("/chat/stream")
 async def chat_stream(req: ChatRequest, request: Request):
     _rate_limit(f"chat:{_client_ip(request)}", 20, 60)
@@ -2752,6 +2848,16 @@ async def chat_stream(req: ChatRequest, request: Request):
         if quick:
             yield f"data: {json.dumps({'type': 'token', 'text': quick}, ensure_ascii=False)}\n\n"
             _spawn(_log_chat(user_text, quick, req.language))
+            yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
+            return
+
+        # "pehle hotel ke rooms dikhao": the rooms of a hotel on screen, straight from the company's rooms API (the model never
+        # sees room prices, so it can not get them wrong)
+        asked = chat_rooms.rooms_request(results, user_text, selection)
+        if asked:
+            text_out = await _rooms_text(asked, lang)
+            yield f"data: {json.dumps({'type': 'token', 'text': text_out}, ensure_ascii=False)}\n\n"
+            _spawn(_log_chat(user_text, text_out, req.language))
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
             return
 

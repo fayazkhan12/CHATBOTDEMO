@@ -159,11 +159,13 @@ function hotelFilters(intent) {
   if (intent.property) out.property_type = String(intent.property);
   if (Array.isArray(intent.amenities) && intent.amenities.length) out.amenities = intent.amenities.map(String).slice(0, 6);
   if (intent.hotel_name) out.hotel_name = String(intent.hotel_name).slice(0, 60);
+  const review = Number(intent.min_review);
+  if (review >= 1 && review <= 5) out.min_review = Math.round(review * 10) / 10;      // the guests' rating out of 5
   if (intent.order === "costly" || intent.order === "stars") out.order = intent.order;
   return out;
 }
 
-const KEEP_KEYS = ["service", "origin", "destination", "destination_id", "start_date", "end_date", "travellers", "rooms", "children", "child_ages", "budget_tier", "budget", "budget_min", "area", "lat", "lng", "near_label", "stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "order", "pickup", "drop", "vehicle", "when", "items"];
+const KEEP_KEYS = ["service", "origin", "destination", "destination_id", "start_date", "end_date", "travellers", "rooms", "children", "child_ages", "budget_tier", "budget", "budget_min", "area", "lat", "lng", "near_label", "stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "min_review", "order", "pickup", "drop", "vehicle", "when", "items"];
 const plainIntent = (intent) => Object.fromEntries(KEEP_KEYS.filter((k) => intent[k] !== undefined && intent[k] !== null && intent[k] !== "").map((k) => [k, intent[k]]));
 
 function historyForServer(messages) {
@@ -185,6 +187,8 @@ function digestOf(card) {
   return {
     title: card.title, brand: card.brand, price: Number(card.price) || 0, rating: Number(card.rating) || undefined,
     location: card.location || undefined, extra: bits.join(", ") || undefined, meta: Array.isArray(card.meta) ? card.meta.slice(0, 3) : undefined,
+    // a live hotel: lets the chat answer "pehle hotel ke rooms dikhao" (the server never shows these ids to the model)
+    ...(card.type === "hotel" && card.search_id && card.hotel_id ? { search_id: String(card.search_id), hotel_id: String(card.hotel_id), nights: nights || undefined } : {}),
   };
 }
 

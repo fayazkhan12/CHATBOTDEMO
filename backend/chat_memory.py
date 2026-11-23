@@ -38,8 +38,8 @@ _ID = re.compile(r"^[A-Za-z0-9_.:\-]{1,40}$")
 _WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$")
 
 # Hotel filters the company's results API understands (GET /hotelSearch/search/{id}): star class, free cancellation,
-# breakfast, property type, facilities, hotel name and the order. The keys below are the chat's own names for them.
-FILTER_KEYS = ("stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "order")
+# breakfast, property type, facilities, hotel name, the guests' rating (out of 5) and the order. The keys below are the chat's own names.
+FILTER_KEYS = ("stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "min_review", "order")
 PROPERTIES = ("Hotel", "GuestHouse", "Resort", "Palace", "Apartment", "Villa", "Hostel", "Homestay")
 AMENITIES = ("Swimming Pool", "Internet", "Parking", "Fitness Facility", "Spa", "Restaurant", "Bar", "Airport Shuttle",
              "Elevator", "Room Service", "Laundry Services", "Electric car charging stations")
@@ -87,6 +87,14 @@ def clean_filters(raw: Any) -> Dict[str, Any]:
     name = text(raw.get("hotel_name"), 60).strip()
     if len(name) >= 2:
         out["hotel_name"] = name
+    mr = raw.get("min_review")
+    if mr is not None and not isinstance(mr, bool):
+        try:
+            v = round(float(mr), 1)
+        except (TypeError, ValueError):
+            v = 0.0
+        if 1 <= v <= 5:
+            out["min_review"] = int(v) if v == int(v) else v
     if raw.get("order") in ORDERS and raw.get("order") != "cheap":
         out["order"] = raw["order"]          # cheapest first is the default: not stored
     return out
@@ -133,6 +141,9 @@ def filters_label(f: Dict[str, Any], lang: str = "en") -> str:
         bits.append(_AM_LABEL.get(a, {}).get(lang, a))
     if f.get("hotel_name"):
         bits.append({"en": f'name "{f["hotel_name"]}"', "hinglish": f'naam "{f["hotel_name"]}"', "hi": f'नाम "{f["hotel_name"]}"'}[lang])
+    if f.get("min_review"):
+        r = f["min_review"]
+        bits.append({"en": f"guest rating {r}+", "hinglish": f"{r}+ guest rating", "hi": f"{r}+ गेस्ट रेटिंग"}[lang])
     if f.get("order") == "costly":
         bits.append({"en": "costliest first", "hinglish": "mehenge pehle", "hi": "महंगे पहले"}[lang])
     elif f.get("order") == "stars":
@@ -334,6 +345,16 @@ def clean_results(ctx: Any, max_items: int = 12) -> Optional[Dict[str, Any]]:
             pass
         if isinstance(it.get("meta"), list):
             row["meta"] = [text(m, 40) for m in it["meta"][:3] if text(m, 40)]
+        # a live hotel: the ids its rooms are asked with ("pehle hotel ke rooms dikhao"); never shown to the model
+        sid, hid = str(it.get("search_id") or ""), str(it.get("hotel_id") or "")
+        if service == "hotels" and _ID.match(sid) and _ID.match(hid):
+            row["sid"], row["hid"] = sid, hid
+            try:
+                n = int(it.get("nights"))
+                if 1 <= n <= 60:
+                    row["nights"] = n
+            except (TypeError, ValueError):
+                pass
         items.append(row)
     note = text(raw.get("note"), 200)
     if not items and not note and raw.get("total") != 0:
