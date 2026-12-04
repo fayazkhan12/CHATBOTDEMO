@@ -285,7 +285,7 @@ export async function runSearch(intent, replyId) {
       destination: intent.destination,
       ...(intent.destination_id ? { destination_id: intent.destination_id } : {}),
       start_date: intent.start_date,
-      end_date: intent.end_date || intent.start_date,
+      end_date: intent.service === "buses" ? intent.start_date : (intent.end_date || intent.start_date),   // a bus is one way
       travellers: Number(intent.travellers || 2),
       ...(intent.service === "hotels" && Number(intent.rooms) > 1 ? { rooms: Number(intent.rooms) } : {}),
       ...(intent.service === "hotels" && Number(intent.children) > 0 && Array.isArray(intent.child_ages) && intent.child_ages.length === Number(intent.children)

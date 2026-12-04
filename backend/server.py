@@ -1280,7 +1280,9 @@ async def travel_search(req: SearchRequest, request: Request):
     ed = datetime.strptime(req.end_date, "%Y-%m-%d").date()
     if sd < today:
         sd = today
-    if ed <= sd and req.service in ("hotels", "buses", "flights"):
+    if req.service == "buses":
+        ed = sd                                  # a bus is one way: only the travel day goes to the company ("onward")
+    elif ed <= sd and req.service in ("hotels", "flights"):
         ed = sd + timedelta(days=1)
     if (ed - sd).days > 30:
         ed = sd + timedelta(days=30)
@@ -2606,7 +2608,7 @@ SYSTEM_PROMPT = (
     "Once you have ALL required pieces (for hotels: service, destination, start_date, end_date, travellers, budget_tier; for flights/buses: service, origin, destination, start_date, end_date, travellers; for rides: service, pickup, drop), "
     "END your reply with EXACTLY this JSON block on a new line and NOTHING after it:\n"
     "<search>{\"service\":\"hotels\",\"origin\":\"City\",\"destination\":\"City\",\"start_date\":\"YYYY-MM-DD\",\"end_date\":\"YYYY-MM-DD\",\"travellers\":2,\"budget_tier\":\"low|medium|high\"}</search>\n"
-    "For flights/buses use service flights|buses and omit budget_tier. "
+    "For flights/buses use service flights|buses and omit budget_tier. For buses end_date is always the same as start_date (one way). "
     "RIDES block: <search>{\"service\":\"rides\",\"pickup\":\"Jaipur Airport\",\"drop\":\"Hawa Mahal Jaipur\",\"vehicle\":\"bike|auto|cab|any\",\"when\":\"now\"}</search> "
     "vehicle: bike for bike taxi / bike ride / two-wheeler, auto for auto rickshaw, cab for cab / taxi / car, otherwise any (never ask which vehicle: the visitor sees every option with its fare). "
     "when: \"now\" unless the visitor gives a pickup time, then \"YYYY-MM-DD HH:MM\" in 24-hour India time ('kal subah 6 baje' = tomorrow 06:00). "
