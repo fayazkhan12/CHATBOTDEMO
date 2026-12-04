@@ -21,6 +21,43 @@ function hotelIdOf(item) {
 
 const TRIP_TITLE = { flight: "Flight details", bus: "Bus details", cab: "Ride details" };
 
+// a live bus from the company bus API (search -> tui -> busServiceId); its seats, points and rules come from /buses/live/detail
+function liveBusRef(item) {
+  if (!item || item.type !== "bus" || item.mode !== "LIVE" || !item.tui || !item.bus_service_id) return null;
+  return { tui: item.tui, bus_service_id: item.bus_service_id, journey_date: item.journey_date || String(item.departure || "").slice(0, 10), provider_code: item.provider_code || "" };
+}
+
+function SeatDeck({ seats, picked, onToggle, label }) {
+  if (!seats.length) return null;
+  const grid = seats.every((s) => Number.isFinite(s.row) && Number.isFinite(s.col));
+  return (
+    <div className="bus-deck">
+      {label ? <small className="bus-deck-label">{label}</small> : null}
+      <div className={grid ? "bus-seats bus-seats-grid" : "bus-seats"} role="group" aria-label={label || "Seats"}>
+        {seats.map((s) => {
+          const on = picked.includes(s.name);
+          const cls = ["bus-seat", s.sleeper ? "is-sleeper" : "", s.available ? "" : "is-booked", on ? "is-on" : "", s.ladies ? "is-ladies" : ""].filter(Boolean).join(" ");
+          return (
+            <button
+              type="button"
+              key={s.name}
+              className={cls}
+              style={grid ? { gridRow: s.row + 1, gridColumn: s.col + 1 } : undefined}
+              disabled={!s.available}
+              aria-pressed={on}
+              title={s.available ? `Seat ${s.name}${s.fare ? ` · ₹${Math.round(s.fare)}` : ""}${s.ladies ? " · ladies" : ""}` : `Seat ${s.name} · booked`}
+              onClick={() => onToggle(s.name)}
+              data-testid="bus-seat"
+            >
+              {s.name}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export default function Detail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -34,6 +71,12 @@ export default function Detail() {
   const [liveState, setLiveState] = useState("idle"); // idle | loading | ready | failed | expired
   const [pickedRoom, setPickedRoom] = useState(null);
   const [photo, setPhoto] = useState(0);
+  // live bus: seats, boarding / dropping points, cancellation and amenities
+  const [bus, setBus] = useState(null);
+  const [busState, setBusState] = useState("idle"); // idle | loading | ready | failed | expired
+  const [seatPick, setSeatPick] = useState([]);
+  const [boardId, setBoardId] = useState("");
+  const [dropId, setDropId] = useState("");
   const [brokenPhotos, setBrokenPhotos] = useState({});
 
   // opened from a shared link or a new tab? then there is no page to go back to
@@ -74,6 +117,23 @@ export default function Detail() {
         if (stale) return;
         setLiveState(e && e.response && e.response.status === 410 ? "expired" : "failed");
       });
+    return () => { stale = true; };
+  }, [item]);
+
+  useEffect(() => {
+    const ref = liveBusRef(item);
+    if (!ref) return undefined;
+    let stale = false;
+    setBusState("loading");
+    http.post("/buses/live/detail", ref, { timeout: 45000 })
+      .then(({ data }) => {
+        if (stale) return;
+        setBus(data);
+        setBusState("ready");
+        if (data.boarding && data.boarding.length === 1) setBoardId(data.boarding[0].id);
+        if (data.dropping && data.dropping.length === 1) setDropId(data.dropping[0].id);
+      })
+      .catch((e) => { if (!stale) setBusState(e && e.response && e.response.status === 410 ? "expired" : "failed"); });
     return () => { stale = true; };
   }, [item]);
 
@@ -132,8 +192,34 @@ export default function Detail() {
       toast.info("Loading the room options. One moment.");
       return;
     }
+    const busRef = liveBusRef(item);
+    if (busRef) {
+      if (busState === "loading") { toast.info("Loading the seats. One moment."); return; }
+      if (busState === "expired") { toast.error("These live bus prices have expired. Please go back and search again."); return; }
+      if (busState === "ready") {
+        const need = Math.max(1, Math.min(6, Number(item.guests) || 1));
+        if (seatPick.length !== need) { toast.info(`Choose ${need === 1 ? "a seat" : `${need} seats`} first.`); return; }
+        if (bus.boarding && bus.boarding.length && !boardId) { toast.info("Choose your boarding point."); return; }
+        if (bus.dropping && bus.dropping.length && !dropId) { toast.info("Choose your dropping point."); return; }
+      }
+    }
     setBooking(true);
     try {
+      if (busRef && busState === "ready") {
+        // the price of these seats, checked again on the server from the company's seat layout and signed for the booking
+        const { data: q } = await http.post("/buses/live/quote", { ...busRef, item_id: item.id, seats: seatPick, boarding_id: boardId, dropping_id: dropId }, { timeout: 40000 });
+        const bpName = ((bus.boarding || []).find((p) => p.id === boardId) || {}).name || "";
+        const dpName = ((bus.dropping || []).find((p) => p.id === dropId) || {}).name || "";
+        const chosenBus = { ...item, price: q.total, price_token: q.price_token, seats: q.seats.map((x) => x.name), boarding: bpName, dropping: dpName };
+        const { data } = await http.post("/bookings", {
+          item: chosenBus,
+          traveller: { name: user.name, email: user.email, contact: user.contact || "", seats: q.seats.map((x) => x.name).join(", "), boarding: bpName, dropping: dpName },
+          amount_rupees: q.total,
+          service: "bus",
+        });
+        navigate(`/checkout/${data.booking_id}`);
+        return;
+      }
       // when a live room is chosen, the booking carries that room and its own signed price
       const chosen = room && room.price_token
         ? {
@@ -191,16 +277,31 @@ export default function Detail() {
   const siteUrl = isHotel ? companyHotelUrl(item, hotelIdOf(item)) : "";
   const isLiveHotel = isHotel && !isDemo;
 
+  const isLiveBus = !!liveBusRef(item);
+  const busSeats = bus && Array.isArray(bus.seats) ? bus.seats : [];
+  const seatNeed = Math.max(1, Math.min(6, Number(item.guests) || 1));
+  const seatTotal = seatPick.reduce((sum, n) => sum + (Number((busSeats.find((x) => x.name === n) || {}).fare) || 0), 0);
+  const toggleSeat = (name) => setSeatPick((cur) => {
+    if (cur.includes(name)) return cur.filter((n) => n !== name);
+    if (cur.length >= seatNeed) {
+      if (seatNeed === 1) return [name];
+      toast.info(`You can choose ${seatNeed} seats. Tap a chosen seat to free it.`);
+      return cur;
+    }
+    return [...cur, name];
+  });
   const amenities = isHotel
     ? ((content && content.amenities && content.amenities.length) ? content.amenities : (item.amenities || []))
-    : (item.meta || []);
+    : (bus && bus.amenities && bus.amenities.length ? bus.amenities : (item.meta || []));
   const nights = Number(item.nights) || (live && Number(live.nights)) || 0;
   const guests = Number(item.guests) || 0;
   const guestText = isHotel ? guestLine(item) : "";
-  const shownPrice = checked ? checked.total : room ? room.price.payable : Math.round((Number(item.price) || 0) * 100) / 100;
+  const shownPrice = checked ? checked.total : room ? room.price.payable
+    : isLiveBus && seatPick.length ? Math.round(seatTotal * 100) / 100
+    : Math.round((Number(item.price) || 0) * 100) / 100;
   const hero = photos.length ? photos[Math.min(photo, photos.length - 1)] : null;
-  const reserveLabel = booking ? "Preparing…" : liveState === "loading" ? "Loading rooms…" : "Reserve now";
-  const reserveOff = booking || liveState === "loading" || liveState === "expired";
+  const reserveLabel = booking ? "Preparing…" : liveState === "loading" ? "Loading rooms…" : busState === "loading" ? "Loading seats…" : "Reserve now";
+  const reserveOff = booking || liveState === "loading" || liveState === "expired" || busState === "loading" || busState === "expired";
 
   const address = (content && content.address) || item.location;
   // where a ride to this hotel should end (the hotel's own coordinates when the supplier gave them)
@@ -225,6 +326,8 @@ export default function Detail() {
 
   let policy;
   if (room) policy = `${room.cancellation}. Please check the exact terms before you pay.`;
+  else if (isLiveBus && bus && bus.cancellation && bus.cancellation.length) policy = "";
+  else if (isLiveBus) policy = "The bus operator has not shared its cancellation rules here. Please check them before you pay.";
   else if (isDemo) policy = "This is a demo listing, so no real cancellation terms apply.";
   else if ((item.meta || []).includes("Free cancellation")) policy = "The supplier lists free cancellation on this rate. Please check the exact terms before you pay.";
   else policy = "Cancellation terms depend on the rate you choose. Please check them before you pay.";
@@ -323,6 +426,64 @@ export default function Detail() {
             </div>
           )}
 
+          {isLiveBus && (
+            <div className="dl-note dl-demo" role="note" data-testid="bus-demo-note">
+              Seats, fares, boarding points and rules on this page are live. Booking on this site is still a demo: no ticket is issued and no real money is charged.
+            </div>
+          )}
+          {isLiveBus && busState === "loading" && (
+            <div className="detail-section" data-testid="bus-loading">
+              <h3>Choose your seat</h3>
+              <div className="dl-skel" aria-busy="true"><span className="spinner"/> Loading live seats&hellip;</div>
+            </div>
+          )}
+          {isLiveBus && busState === "expired" && (
+            <div className="detail-section dl-note" role="alert" data-testid="bus-expired">
+              These live bus prices have expired. Please go back and search again.
+            </div>
+          )}
+          {isLiveBus && busState === "failed" && (
+            <div className="detail-section dl-note" data-testid="bus-failed">
+              Seats could not be loaded right now. You can still reserve at the listed fare.
+            </div>
+          )}
+          {isLiveBus && busState === "ready" && (
+            <div className="detail-section" data-testid="bus-seats-section">
+              <h3>{seatNeed === 1 ? "Choose your seat" : `Choose ${seatNeed} seats`}</h3>
+              {busSeats.length ? (
+                <>
+                  <SeatDeck seats={busSeats.filter((x) => !x.upper)} picked={seatPick} onToggle={toggleSeat} label={bus.has_upper ? "Lower deck" : ""}/>
+                  {bus.has_upper ? <SeatDeck seats={busSeats.filter((x) => x.upper)} picked={seatPick} onToggle={toggleSeat} label="Upper deck"/> : null}
+                  <div className="bus-legend" aria-hidden="true">
+                    <span><i className="bus-seat-dot"/> Free</span><span><i className="bus-seat-dot is-on"/> Chosen</span>
+                    <span><i className="bus-seat-dot is-booked"/> Booked</span><span><i className="bus-seat-dot is-ladies"/> Ladies</span>
+                  </div>
+                  {seatPick.length > 0 && <p className="bus-picked" data-testid="bus-picked">Seats {seatPick.join(", ")} · {money(seatTotal)}</p>}
+                </>
+              ) : <p className="dl-note">The seat map is not available for this bus.</p>}
+              {(bus.boarding && bus.boarding.length > 0) || (bus.dropping && bus.dropping.length > 0) ? (
+                <div className="bus-points">
+                  {bus.boarding && bus.boarding.length > 0 && (
+                    <label>Boarding point
+                      <select value={boardId} onChange={(e) => setBoardId(e.target.value)} data-testid="bus-boarding">
+                        <option value="">Choose…</option>
+                        {bus.boarding.map((p) => <option key={p.id} value={p.id}>{p.time ? `${p.time} · ` : ""}{p.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {bus.dropping && bus.dropping.length > 0 && (
+                    <label>Dropping point
+                      <select value={dropId} onChange={(e) => setDropId(e.target.value)} data-testid="bus-dropping">
+                        <option value="">Choose…</option>
+                        {bus.dropping.map((p) => <option key={p.id} value={p.id}>{p.time ? `${p.time} · ` : ""}{p.name}</option>)}
+                      </select>
+                    </label>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          )}
+
           {isLiveHotel && liveState === "loading" && (
             <div className="detail-section" data-testid="rooms-loading">
               <h3>Choose your room</h3>
@@ -407,7 +568,12 @@ export default function Detail() {
 
           <div className="detail-section">
             <h3>Cancellation policy</h3>
-            <p style={{color:'var(--muted)',fontSize:13,lineHeight:1.6}} data-testid="detail-policy">{policy}</p>
+            {policy ? <p style={{color:'var(--muted)',fontSize:13,lineHeight:1.6}} data-testid="detail-policy">{policy}</p> : null}
+            {isLiveBus && bus && bus.cancellation && bus.cancellation.length > 0 && (
+              <ul className="bus-rules" data-testid="bus-cancellation">
+                {bus.cancellation.map((r) => <li key={r}>{r}</li>)}
+              </ul>
+            )}
           </div>
 
           {showNotes && (
@@ -447,6 +613,7 @@ export default function Detail() {
             </>
           )}
           {room && <div className="booking-row"><span>Room</span><span className="dl-row-val">{room.name}</span></div>}
+          {isLiveBus && seatPick.length > 0 && <div className="booking-row"><span>Seats</span><span className="dl-row-val">{seatPick.join(", ")}</span></div>}
           {stay ? <div className="booking-row"><span className="dl-row-label"><CalendarDays size={13}/>{isHotel ? "Stay" : "Date"}</span><span>{stay}</span></div> : null}
           {isHotel && nights > 0 ? <div className="booking-row"><span>Length</span><span>{plural(nights, "night")}</span></div> : null}
           {isHotel
@@ -463,7 +630,7 @@ export default function Detail() {
             {reserveLabel}
           </button>
           <p style={{color:'var(--muted)',fontSize:11,textAlign:'center',marginTop:10,lineHeight:1.5}}>
-            {isDemo ? "Demo listing. No real payment is taken." : "Demo booking for now: this reservation is not sent to the hotel and no real money is charged."}
+            {isDemo ? "Demo listing. No real payment is taken." : isLiveBus ? "Demo booking for now: no bus ticket is issued and no real money is charged." : "Demo booking for now: this reservation is not sent to the hotel and no real money is charged."}
           </p>
           {siteUrl && (
             <a className="btn-ghost dl-site-cta" href={siteUrl} target="_blank" rel="noopener noreferrer" data-testid="book-on-site"

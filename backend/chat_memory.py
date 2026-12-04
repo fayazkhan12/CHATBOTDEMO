@@ -35,6 +35,7 @@ _CTRL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _TAGS = re.compile(r"</?\s*(search|ride|open)\s*>", re.I)
 _ANGLE = re.compile(r"[<>]")
 _ID = re.compile(r"^[A-Za-z0-9_.:\-]{1,40}$")
+_TUI = re.compile(r"^[A-Za-z0-9_.:\-]{1,160}$")
 _WHEN = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}$")
 
 # Hotel filters the company's results API understands (GET /hotelSearch/search/{id}): star class, free cancellation,
@@ -355,6 +356,15 @@ def clean_results(ctx: Any, max_items: int = 12) -> Optional[Dict[str, Any]]:
                     row["nights"] = n
             except (TypeError, ValueError):
                 pass
+        # a live bus: what its seats, points, cancellation and amenities are asked with (chat_bus.py); never shown to the model
+        tui, bsid = str(it.get("tui") or ""), str(it.get("bus_service_id") or "")
+        if service == "buses" and _TUI.match(tui) and _ID.match(bsid):
+            row["tui"], row["bsid"] = tui, bsid
+            jd, pc = str(it.get("journey_date") or ""), str(it.get("provider_code") or "")
+            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", jd):
+                row["jd"] = jd
+            if re.fullmatch(r"[A-Za-z0-9_-]{1,20}", pc):
+                row["pc"] = pc
         items.append(row)
     note = text(raw.get("note"), 200)
     if not items and not note and raw.get("total") != 0:
@@ -929,6 +939,16 @@ FIXED = {
         "en": "No hotel came back for these dates. Try other dates or another area.",
         "hinglish": "In dates ke liye koi hotel nahi aaya. Doosri dates ya area try karein.",
         "hi": "इन तारीख़ों के लिए कोई होटल नहीं आया। दूसरी तारीख़ें या इलाक़ा आज़माएँ।",
+    },
+    "buses_none": {
+        "en": "No bus came up on this route for that day. Try another date, or a nearby city.",
+        "hinglish": "Is route pe us din koi bus nahi mili. Doosri date ya paas ka shehar try karo.",
+        "hi": "इस रूट पर उस दिन कोई बस नहीं मिली। दूसरी तारीख़ या पास का शहर आज़माएँ।",
+    },
+    "buses_demo": {
+        "en": "Live bus prices are not available right now, so these are SAMPLE buses (not real). Shall I try the live search again?",
+        "hinglish": "Live bus prices abhi nahi mil paaye, isliye ye SAMPLE buses hain (asli nahi). Live search dobara try karun?",
+        "hi": "लाइव बस की कीमतें अभी नहीं मिल पाईं, इसलिए ये सैंपल बसें हैं (असली नहीं)। लाइव खोज फिर से करूँ?",
     },
     "hotels_unavailable": {
         "en": "The hotel server did not answer just now. Shall I try again?",

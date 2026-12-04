@@ -1,0 +1,641 @@
+"""Live buses from the DestinoWay company bus API (api-dev.destinoway.com/api/v1/bus).
+
+The company flow (its Postman collection "Destinoway bus"):
+  1. POST /bus/search            {from, to, onward}                                 -> a `tui` (the search's id)
+  2. POST /bus/search/results    {tui}                                              -> the buses, each with a `busServiceId`
+  3. POST /bus/cancellation-policy {tui, busServiceId}                              -> refund rules
+  4. POST /bus/amenities         {tui, busServiceId}                                -> what the bus has
+  5. POST /bus/seat-layout       {tui, busServiceId, journeyDate, providerCode}     -> seats, boarding / dropping points (buid, duid)
+  6. POST /bus/travel-itinerary  (customer login) {tui, busServiceId, seatName, buid, duid, passenger, contact}  -> the booking
+  7. Razorpay order / payment
+Steps 1-5 are live here. 6 and 7 are NOT called: a booking made in this app is a demo (REAL_BUS_BOOKINGS), the same as hotels,
+until the company's booking + payment flow is connected with live credentials.
+
+The answers of the company bus API were not available when this was written (only the request side of the collection), so every
+reader below accepts the usual names (busServiceId / serviceId / ..., fare / price / minFare / ...) and looks for them a few levels
+deep. GET /api/buses/live/shape shows the KEYS (never the values) of the last answers, so the readers can be fixed to the real names.
+"""
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import logging
+import os
+import re
+import time
+from datetime import date, datetime, timedelta
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+log = logging.getLogger("destinoway.bus")
+router = APIRouter(prefix="/api")
+
+REAL_BUS_BOOKINGS = False        # the company travel-itinerary + payment are not connected: every bus booking here is a demo
+MAX_SEATS = 6
+SEARCH_TTL = int(os.environ.get("BUS_SEARCH_CACHE_S", "600"))   # a search (its tui) is reused for the same route and day
+DETAIL_TTL = 120
+BUS_PHOTO = "https://images.unsplash.com/photo-1612144431180-2d672779556c?auto=format&fit=crop&w=900&q=80"
+
+TUI_RE = re.compile(r"^[A-Za-z0-9:_.\-]{1,160}$")
+SID_RE = re.compile(r"^[A-Za-z0-9:_.\-]{1,80}$")
+CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{0,20}$")
+
+_SIGN: Optional[Callable[[str, float], str]] = None
+_RATE: Optional[Callable[[str, int, int], None]] = None
+_IP: Optional[Callable[[Request], str]] = None
+
+
+def setup(sign: Callable[[str, float], str], rate_limit: Callable[[str, int, int], None], client_ip: Callable[[Request], str]) -> None:
+    global _SIGN, _RATE, _IP
+    _SIGN, _RATE, _IP = sign, rate_limit, client_ip
+
+
+def _limit(request: Request, what: str, n: int = 40) -> None:
+    if _RATE and _IP:
+        _RATE(f"bus-{what}:{_IP(request)}", n, 60)
+
+
+def base() -> str:
+    host = (os.environ.get("NODE_API_BASE") or os.environ.get("AKBAR_API_HOST") or "").rstrip("/")
+    return f"{host}/api/v1/bus" if host else ""
+
+
+# ------------------------------------------------------------------------------------------------ tolerant readers
+def _norm(k: Any) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(k).lower())
+
+
+def _get(d: Any, *names: str) -> Any:
+    """The first of these keys present in a dict (case, '_' and '-' ignored)."""
+    if not isinstance(d, dict):
+        return None
+    want = [_norm(n) for n in names]
+    keys = {_norm(k): k for k in d}
+    for w in want:
+        if w in keys:
+            v = d[keys[w]]
+            if v not in (None, "", [], {}):
+                return v
+    return None
+
+
+def _deep(obj: Any, *names: str, depth: int = 4) -> Any:
+    """The first of these keys anywhere in the first `depth` levels (breadth first)."""
+    level = [obj]
+    for _ in range(depth + 1):
+        nxt: List[Any] = []
+        for o in level:
+            v = _get(o, *names)
+            if v is not None:
+                return v
+            if isinstance(o, dict):
+                nxt.extend(x for x in o.values() if isinstance(x, (dict, list)))
+            elif isinstance(o, list):
+                nxt.extend(x for x in o[:50] if isinstance(x, (dict, list)))
+        level = nxt
+        if not level:
+            break
+    return None
+
+
+def _lists(obj: Any, depth: int = 5) -> Iterable[List[Dict[str, Any]]]:
+    """Every list of dicts in the first `depth` levels."""
+    if depth < 0:
+        return
+    if isinstance(obj, list):
+        if obj and all(isinstance(x, dict) for x in obj[:5]):
+            yield obj
+        for x in obj[:5]:
+            yield from _lists(x, depth - 1)
+    elif isinstance(obj, dict):
+        for v in obj.values():
+            yield from _lists(v, depth - 1)
+
+
+def _num(v: Any) -> Optional[float]:
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    if isinstance(v, str):
+        m = re.search(r"-?\d[\d,]*(?:\.\d+)?", v)
+        if m:
+            try:
+                return float(m.group(0).replace(",", ""))
+            except ValueError:
+                return None
+    if isinstance(v, dict):
+        return _num(_get(v, "publishedPrice", "PublishedPrice", "offeredPrice", "totalFare", "total", "fare", "amount", "value", "price"))
+    if isinstance(v, list):
+        nums = [n for n in (_num(x) for x in v) if n and n > 0]
+        return min(nums) if nums else None
+    return None
+
+
+def _text(v: Any, limit: int = 120) -> str:
+    if isinstance(v, (dict, list)) or v is None or isinstance(v, bool):
+        return ""
+    return " ".join(str(v).split())[:limit]
+
+
+def _truthy(v: Any) -> Optional[bool]:
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v != 0
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in ("true", "yes", "y", "1", "available", "a", "open", "bookable"):
+            return True
+        if s in ("false", "no", "n", "0", "booked", "b", "blocked", "sold", "unavailable", "reserved", "na"):
+            return False
+    return None
+
+
+# keys of the last answers (never values), for GET /api/buses/live/shape
+_SHAPES: Dict[str, Any] = {}
+
+
+def _shape(obj: Any, depth: int = 4) -> Any:
+    if depth < 0:
+        return "..."
+    if isinstance(obj, dict):
+        return {str(k)[:40]: _shape(v, depth - 1) for k, v in list(obj.items())[:40]}
+    if isinstance(obj, list):
+        return [_shape(obj[0], depth - 1), f"({len(obj)} items)"] if obj else []
+    return type(obj).__name__
+
+
+def _keep_shape(name: str, body: Any) -> None:
+    _SHAPES[name] = {"at": datetime.utcnow().isoformat(timespec="seconds") + "Z", "keys": _shape(body)}
+
+
+# ------------------------------------------------------------------------------------------------ times
+def _clock(v: Any, day: date) -> Optional[datetime]:
+    """'2026-12-10T21:30:00', '21:30', '9:30 PM', '10-12-2026 21:30', or minutes after midnight of the travel day (1290, '1290')."""
+    if v is None or isinstance(v, bool):
+        return None
+    s = str(v).strip()
+    if re.fullmatch(r"\d{10}|\d{13}", s):                # epoch seconds / milliseconds, shown in India time
+        secs = int(s) / (1000 if len(s) == 13 else 1)
+        return datetime.utcfromtimestamp(secs) + timedelta(hours=5, minutes=30)
+    if re.fullmatch(r"\d{1,5}", s):
+        mins = int(s)
+        if mins <= 4 * 1440 and not re.fullmatch(r"\d{1,2}", s):
+            return datetime.combine(day, datetime.min.time()) + timedelta(minutes=mins)
+        if re.fullmatch(r"\d{1,2}", s) and int(s) < 24:
+            return datetime.combine(day, datetime.min.time()) + timedelta(hours=int(s))
+        return None
+    m = re.match(r"(\d{4}-\d{2}-\d{2})[T ](\d{1,2}):(\d{2})", s)
+    if m:
+        try:
+            return datetime.fromisoformat(f"{m.group(1)}T{int(m.group(2)):02d}:{m.group(3)}:00")
+        except ValueError:
+            return None
+    m = re.match(r"(\d{2})[-/](\d{2})[-/](\d{4})[T ]+(\d{1,2}):(\d{2})", s)
+    if m:
+        try:
+            return datetime(int(m.group(3)), int(m.group(2)), int(m.group(1)), int(m.group(4)), int(m.group(5)))
+        except ValueError:
+            return None
+    m = re.search(r"(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?", s)
+    if m:
+        h, mi = int(m.group(1)), int(m.group(2))
+        if m.group(3):
+            h = h % 12 + (12 if m.group(3).lower() == "pm" else 0)
+        if h < 24 and mi < 60:
+            return datetime.combine(day, datetime.min.time()) + timedelta(hours=h, minutes=mi)
+    return None
+
+
+def _duration(dep: Optional[datetime], arr: Optional[datetime], raw: Any) -> str:
+    if dep and arr and arr > dep:
+        mins = int((arr - dep).total_seconds() // 60)
+        return f"{mins // 60}h {mins % 60:02d}m"
+    n = _num(raw)
+    if isinstance(raw, (int, float)) or (isinstance(raw, str) and re.fullmatch(r"\d+", raw.strip())):
+        if n and n > 0:
+            mins = int(n)
+            return f"{mins // 60}h {mins % 60:02d}m"
+    return _text(raw, 20)
+
+
+# ------------------------------------------------------------------------------------------------ buses
+_BUS_ID = ("busServiceId", "serviceId", "busServiceID", "routeScheduleId", "resultIndex", "busId", "scheduleId", "id")
+_FARE = ("fare", "minFare", "lowestFare", "startingFare", "price", "totalFare", "netFare", "seatFare", "baseFare", "fares", "busPrice",
+         "fareDetails", "amount")
+_DEP = ("departureTime", "depTime", "departure", "startTime", "dt", "departureDateTime", "deptTime")
+_ARR = ("arrivalTime", "arrTime", "arrival", "endTime", "at", "arrivalDateTime")
+
+
+def _bus_list(body: Any) -> List[Dict[str, Any]]:
+    best: List[Dict[str, Any]] = []
+    for lst in _lists(body):
+        sample = lst[0]
+        if _get(sample, *_BUS_ID[:-1]) is not None or (_get(sample, "id") is not None and _get(sample, *_FARE) is not None
+                                                        and _get(sample, *_DEP) is not None):
+            if len(lst) > len(best):
+                best = lst
+    return best
+
+
+def _tui_of(body: Any) -> str:
+    v = _deep(body, "tui", "searchTui", "traceId", "searchId", "token")
+    s = _text(v, 160)
+    return s if TUI_RE.match(s or "x!") else ""
+
+
+def _bus_flags(kind: str, raw: Dict[str, Any]) -> Tuple[Optional[bool], Optional[bool]]:
+    k = kind.lower()
+    ac = _truthy(_get(raw, "isAc", "ac", "isAC", "acBus"))
+    sl = _truthy(_get(raw, "isSleeper", "sleeper"))
+    if ac is None and k:
+        ac = False if re.search(r"non[\s-]*a\.?c", k) else (True if re.search(r"\ba\.?c\b|a/c|air", k) else None)
+    if sl is None and k:
+        sl = True if "sleeper" in k else (False if "seater" in k else None)
+    return ac, sl
+
+
+def clean_bus(raw: Dict[str, Any], *, tui: str, day: date, origin: str, destination: str, travellers: int) -> Optional[Dict[str, Any]]:
+    sid = _text(_get(raw, *_BUS_ID), 80)
+    fare = _num(_get(raw, *_FARE))
+    if not sid or not SID_RE.match(sid) or not fare or fare <= 0:
+        return None
+    operator = _text(_get(raw, "travelsName", "travelName", "travels", "operatorName", "operator", "companyName", "busOperator",
+                          "travelsname", "name"), 80) or "Bus"
+    kind = _text(_get(raw, "busType", "busTypeName", "busCategory", "type", "coachType"), 80)
+    dep = _clock(_get(raw, *_DEP), day)
+    arr = _clock(_get(raw, *_ARR), day)
+    if dep and arr and arr <= dep:
+        arr += timedelta(days=1)                         # a night bus arrives the next day
+    seats_left = _num(_get(raw, "availableSeats", "seatsAvailable", "availSeats", "available_seats", "availableSeat", "seats"))
+    provider = _text(_get(raw, "providerCode", "provider", "supplierCode", "vendorCode", "source"), 20)
+    rating = _num(_get(raw, "rating", "ratings", "busRating", "operatorRating"))
+    ac, sleeper = _bus_flags(kind, raw)
+    travellers = max(1, min(int(travellers or 1), MAX_SEATS))
+    meta = []
+    if ac is not None:
+        meta.append("AC" if ac else "Non-AC")
+    if sleeper is not None:
+        meta.append("Sleeper" if sleeper else "Seater")
+    if seats_left:
+        meta.append(f"{int(seats_left)} seats left")
+    meta.append(f"₹{round(fare):,} per seat")
+    item = {
+        "id": "bl-" + hashlib.sha1(f"{tui}|{sid}".encode()).hexdigest()[:20],
+        "type": "bus", "provider": "DestinoWay (live)", "mode": "LIVE",
+        "title": operator, "brand": kind or "Bus", "origin": origin.title(), "destination": destination.title(),
+        "departure": dep.isoformat() if dep else None, "arrival": arr.isoformat() if arr else None,
+        "duration": _duration(dep, arr, _get(raw, "duration", "journeyDuration", "travelTime", "durationInMins")),
+        "price": round(fare * travellers, 2), "fare_per_seat": round(fare, 2), "currency": "INR",
+        "image": BUS_PHOTO, "meta": meta[:4],
+        "seats_left": int(seats_left) if seats_left else None,
+        "rating": round(rating, 1) if rating and 0 < rating <= 5 else None,
+        "tui": tui, "bus_service_id": sid, "provider_code": provider if CODE_RE.match(provider) else "",
+        "journey_date": day.isoformat(), "check_in": day.isoformat(), "guests": travellers,
+    }
+    return {k: v for k, v in item.items() if v is not None}
+
+
+# ------------------------------------------------------------------------------------------------ talking to the company API
+class BusError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+async def _post(client: httpx.AsyncClient, path: str, body: Dict[str, Any], shape: str) -> Any:
+    b = base()
+    if not b:
+        raise BusError(503, "not configured")
+    try:
+        r = await client.post(f"{b}{path}", json=body, headers={"Accept": "application/json"})
+    except httpx.HTTPError as exc:
+        raise BusError(0, f"network: {type(exc).__name__}") from exc
+    try:
+        data = r.json()
+    except ValueError:
+        data = None
+    if data is not None:
+        _keep_shape(shape, data)
+    if r.status_code >= 400:
+        raise BusError(r.status_code, f"http {r.status_code}")
+    if data is None:
+        raise BusError(502, "not json")
+    if isinstance(data, dict) and data.get("success") is False and not _bus_list(data):
+        raise BusError(502, _text(data.get("message") or data.get("error"), 120) or "failed")
+    return data
+
+
+def _done(body: Any) -> bool:
+    st = _text(_deep(body, "status", "searchStatus", "state", depth=2), 30).lower()
+    if st in ("inprogress", "in_progress", "pending", "running", "searching", "processing"):
+        return False
+    more = _truthy(_deep(body, "isCompleted", "completed", "isComplete", depth=2))
+    return more is not False
+
+
+_SEARCHES: Dict[str, Tuple[str, float]] = {}
+_LOCKS: Dict[str, asyncio.Lock] = {}
+
+
+async def search(origin: str, destination: str, day: date, travellers: int = 1, sleep=asyncio.sleep) -> Dict[str, Any]:
+    """{items, note}. note: '' | 'none' (no bus on this route and day) | 'down' (the company server did not answer)."""
+    key = f"{origin.strip().lower()}|{destination.strip().lower()}|{day.isoformat()}"
+    async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
+        lock = _LOCKS.setdefault(key, asyncio.Lock())
+        async with lock:
+            raw: List[Dict[str, Any]] = []
+            tui = ""
+            hit = _SEARCHES.get(key)
+            if hit and time.time() - hit[1] < SEARCH_TTL:
+                try:
+                    body = await _post(client, "/search/results", {"tui": hit[0]}, "results")
+                    raw, tui = _bus_list(body), hit[0]
+                except BusError:
+                    raw = []
+                if not raw:
+                    _SEARCHES.pop(key, None)
+            if not raw:
+                try:
+                    body = await _post(client, "/search", {"from": origin, "to": destination, "onward": day.isoformat()}, "search")
+                except BusError as exc:
+                    log.warning("bus search start failed: %s", exc)
+                    return {"items": [], "note": "down"}
+                tui = _tui_of(body)
+                raw = _bus_list(body)
+                if not tui and not raw:
+                    log.warning("bus search: no tui and no buses in the answer")
+                    return {"items": [], "note": "down"}
+                tries = 0
+                while tui and tries < 12 and (not raw or not _done(body)):
+                    await sleep(2.5 if tries else 1.0)
+                    tries += 1
+                    try:
+                        body = await _post(client, "/search/results", {"tui": tui}, "results")
+                    except BusError as exc:
+                        log.warning("bus results failed: %s", exc)
+                        if exc.status in (400, 404, 410):
+                            break
+                        continue
+                    got = _bus_list(body)
+                    if got:
+                        raw = got
+                        if _done(body) or tries >= 4:
+                            break
+                if raw and tui:
+                    _SEARCHES[key] = (tui, time.time())
+                    if len(_SEARCHES) > 300:
+                        for k, _ in sorted(_SEARCHES.items(), key=lambda kv: kv[1][1])[:100]:
+                            _SEARCHES.pop(k, None)
+                            _LOCKS.pop(k, None)
+    items = [x for x in (clean_bus(b, tui=tui, day=day, origin=origin, destination=destination, travellers=travellers) for b in raw) if x]
+    seen, out = set(), []
+    for it in items:
+        if it["id"] not in seen:
+            seen.add(it["id"])
+            out.append(it)
+    out.sort(key=lambda x: (x.get("departure") or "9999", x["price"]))
+    if raw and not out:
+        log.warning("bus search: %d buses came back but none could be read (see /api/buses/live/shape)", len(raw))
+    return {"items": out, "note": "" if out else ("none" if not raw else "down")}
+
+
+# ------------------------------------------------------------------------------------------------ one bus: seats, points, rules
+def _seat_list(body: Any) -> List[Dict[str, Any]]:
+    best: List[Dict[str, Any]] = []
+    for lst in _lists(body, 6):
+        s = lst[0]
+        if _get(s, "seatName", "seatNo", "seatNumber", "seatId", "seat", "name", "id") is not None and (
+                _get(s, *_FARE) is not None or _get(s, "available", "isAvailable", "seatStatus", "status", "bookable") is not None):
+            if _get(s, "bpId", "boardingPointId", "bpName", "dpId", "droppingPointId") is not None:
+                continue
+            if len(lst) > len(best):
+                best = lst
+    return best
+
+
+def clean_seat(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    name = _text(_get(s, "seatName", "seatNo", "seatNumber", "name", "seatId", "seat", "id"), 12)
+    if not name:
+        return None
+    fare = _num(_get(s, *_FARE))
+    avail = _truthy(_get(s, "available", "isAvailable", "seatAvailable", "bookable", "isBookable", "seatStatus", "status", "availability"))
+    booked = _truthy(_get(s, "isBooked", "booked", "isReserved", "blocked"))
+    if avail is None and booked is not None:
+        avail = not booked
+    ladies = _truthy(_get(s, "ladiesSeat", "isLadiesSeat", "ladies", "isLadies", "reservedForLadies", "femaleOnly"))
+    upper = _truthy(_get(s, "isUpper", "upper", "upperDeck", "isUpperDeck"))
+    deck = _text(_get(s, "deck", "zIndex", "berth"), 10).lower()
+    if upper is None and deck:
+        upper = deck in ("1", "upper", "u", "true")
+    kind = _text(_get(s, "seatType", "type", "berthType"), 20).lower()
+    sleeper = _truthy(_get(s, "isSleeper", "sleeper"))
+    if sleeper is None:
+        length = _num(_get(s, "length"))
+        sleeper = True if (length and length >= 2) or "sleep" in kind or "berth" in kind else (False if kind else None)
+    row, col = _num(_get(s, "row", "rowNo", "rowNumber", "y")), _num(_get(s, "column", "col", "columnNo", "columnNumber", "x"))
+    return {k: v for k, v in {
+        "name": name, "fare": round(fare, 2) if fare and fare > 0 else None, "available": bool(avail) and bool(fare and fare > 0),
+        "ladies": bool(ladies), "upper": bool(upper), "sleeper": sleeper,
+        "row": int(row) if row is not None else None, "col": int(col) if col is not None else None,
+    }.items() if v is not None}
+
+
+def _points(body: Any, *names: str) -> List[Dict[str, Any]]:
+    v = _deep(body, *names, depth=5)
+    if not isinstance(v, list):
+        return []
+    out = []
+    for p in v[:60]:
+        if not isinstance(p, dict):
+            continue
+        pid = _text(_get(p, "buid", "duid", "bpId", "dpId", "id", "pointId", "boardingPointId", "droppingPointId", "cityPointIndex",
+                         "bpIdentifier", "dpIdentifier", "locationId"), 40)
+        name = _text(_get(p, "name", "bpName", "dpName", "pointName", "location", "locationName", "cityPointName", "landmark"), 80)
+        if not pid or not name:
+            continue
+        t = _get(p, "time", "bpTime", "dpTime", "pointTime", "cityPointTime", "prime", "departureTime", "arrivalTime")
+        out.append({k: v for k, v in {
+            "id": pid, "name": name, "time": _text(t, 30) if not isinstance(t, (int, float)) else str(int(t)),
+            "address": _text(_get(p, "address", "landmark", "cityPointAddress", "locationAddress"), 120),
+            "phone": None,
+        }.items() if v})
+    return out
+
+
+def _policy(body: Any) -> List[str]:
+    out: List[str] = []
+    for lst in _lists(body, 5):
+        for r in lst[:12]:
+            frm = _get(r, "fromHours", "from", "fromTime", "startHours", "minHours", "hoursBefore", "cutoffFrom", "timeFrom")
+            to = _get(r, "toHours", "to", "toTime", "endHours", "maxHours", "cutoffTo", "timeTo")
+            pct = _get(r, "percentageCharge", "percentage", "chargePercentage", "deductionPercent", "cancellationCharge",
+                       "charge", "deduction", "penalty", "refundPercent")
+            amt = _get(r, "amount", "chargeAmount", "cancellationAmount", "refundAmount")
+            txt = _text(_get(r, "policy", "description", "text", "message", "rule", "condition"), 160)
+            if txt:
+                out.append(txt)
+            elif pct is not None or amt is not None:
+                when = ""
+                if frm is not None and to is not None:
+                    when = f"{_text(frm, 20)} to {_text(to, 20)} hours before departure"
+                elif frm is not None:
+                    when = f"more than {_text(frm, 20)} hours before departure"
+                elif to is not None:
+                    when = f"less than {_text(to, 20)} hours before departure"
+                charge = f"{_text(pct, 10)}% charge" if pct is not None else f"₹{_text(amt, 12)} charge"
+                out.append(f"{when}: {charge}" if when else charge)
+        if out:
+            return out[:8]
+    for k in ("policy", "cancellationPolicy", "description", "message", "terms"):
+        v = _deep(body, k, depth=3)
+        if isinstance(v, str) and len(v) > 8:
+            return [p.strip() for p in re.split(r"[\n;|]+", v) if p.strip()][:8]
+        if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+            return [_text(x, 160) for x in v[:8]]
+    return []
+
+
+def _amenities(body: Any) -> List[str]:
+    out: List[str] = []
+    for k in ("amenities", "amenityList", "busAmenities", "facilities", "features"):
+        v = _deep(body, k, depth=4)
+        if isinstance(v, list):
+            for a in v[:30]:
+                name = _text(a, 40) if not isinstance(a, dict) else _text(_get(a, "name", "amenityName", "title", "label", "value"), 40)
+                if name and name not in out:
+                    out.append(name)
+            if out:
+                return out
+    data = body.get("data") if isinstance(body, dict) else None
+    if isinstance(data, list) and data and all(isinstance(x, str) for x in data):
+        return [_text(x, 40) for x in data[:30]]
+    return out
+
+
+async def fetch_detail(tui: str, sid: str, day: str, provider: str) -> Dict[str, Any]:
+    key = f"{tui}|{sid}|{day}|{provider}"
+    hit = _DETAILS.get(key)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    body = {"tui": tui, "busServiceId": sid}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=8.0)) as client:
+        layout, policy, amen = await asyncio.gather(
+            _post(client, "/seat-layout", {**body, "journeyDate": day, "providerCode": provider}, "seat_layout"),
+            _post(client, "/cancellation-policy", body, "cancellation"),
+            _post(client, "/amenities", body, "amenities"),
+            return_exceptions=True,
+        )
+    warnings = []
+    if isinstance(layout, BusError) and layout.status in (404, 410):
+        raise layout
+    seats: List[Dict[str, Any]] = []
+    boarding: List[Dict[str, Any]] = []
+    dropping: List[Dict[str, Any]] = []
+    if isinstance(layout, Exception):
+        warnings.append("seat layout unavailable")
+    else:
+        seats = [x for x in (clean_seat(s) for s in _seat_list(layout)[:80]) if x]
+        boarding = _points(layout, "boardingPoints", "boardingPoint", "bpDetails", "boardingTimes", "boarding", "bpList")
+        dropping = _points(layout, "droppingPoints", "droppingPoint", "dpDetails", "droppingTimes", "dropping", "dpList")
+    data = {
+        "seats": seats,
+        "has_upper": any(s.get("upper") for s in seats),
+        "boarding": boarding, "dropping": dropping,
+        "cancellation": [] if isinstance(policy, Exception) else _policy(policy),
+        "amenities": [] if isinstance(amen, Exception) else _amenities(amen),
+        "warnings": warnings + (["cancellation unavailable"] if isinstance(policy, Exception) else [])
+                    + (["amenities unavailable"] if isinstance(amen, Exception) else []),
+    }
+    if seats or data["cancellation"] or data["amenities"]:
+        _DETAILS[key] = (time.time() + DETAIL_TTL, data)
+        if len(_DETAILS) > 300:
+            for k in list(_DETAILS)[:100]:
+                _DETAILS.pop(k, None)
+    return data
+
+
+_DETAILS: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
+
+# ------------------------------------------------------------------------------------------------ routes
+class BusRef(BaseModel):
+    tui: str = Field(..., max_length=160)
+    bus_service_id: str = Field(..., max_length=80)
+    journey_date: str = Field(..., max_length=10)
+    provider_code: str = Field("", max_length=20)
+
+
+class QuoteIn(BusRef):
+    item_id: str = Field(..., max_length=40)
+    seats: List[str] = Field(..., min_length=1, max_length=MAX_SEATS)
+    boarding_id: str = Field("", max_length=40)
+    dropping_id: str = Field("", max_length=40)
+
+
+def _check(ref: BusRef) -> None:
+    if not TUI_RE.match(ref.tui) or not SID_RE.match(ref.bus_service_id) or not CODE_RE.match(ref.provider_code) \
+            or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", ref.journey_date):
+        raise HTTPException(status_code=400, detail="Invalid bus reference.")
+
+
+def item_id_for(tui: str, sid: str) -> str:
+    return "bl-" + hashlib.sha1(f"{tui}|{sid}".encode()).hexdigest()[:20]
+
+
+@router.post("/buses/live/detail")
+async def bus_detail(ref: BusRef, request: Request):
+    _check(ref)
+    _limit(request, "detail")
+    try:
+        return await fetch_detail(ref.tui, ref.bus_service_id, ref.journey_date, ref.provider_code)
+    except BusError as exc:
+        if exc.status in (404, 410):
+            raise HTTPException(status_code=410, detail="This bus search has expired. Please search again.")
+        log.warning("bus detail failed: %s", exc)
+        raise HTTPException(status_code=502, detail="Bus details are not available right now. Please try again.")
+
+
+@router.post("/buses/live/quote")
+async def bus_quote(body: QuoteIn, request: Request):
+    """The price of the chosen seats, from the company's own seat layout (asked again here, never taken from the browser), signed
+    for /bookings."""
+    _check(body)
+    _limit(request, "quote", 20)
+    if body.item_id != item_id_for(body.tui, body.bus_service_id):
+        raise HTTPException(status_code=400, detail="This bus does not match the search. Please search again.")
+    names = list(dict.fromkeys(_text(s, 12) for s in body.seats if _text(s, 12)))
+    if not names:
+        raise HTTPException(status_code=400, detail="Choose a seat.")
+    try:
+        data = await fetch_detail(body.tui, body.bus_service_id, body.journey_date, body.provider_code)
+    except BusError as exc:
+        raise HTTPException(status_code=410 if exc.status in (404, 410) else 502,
+                            detail="This bus search has expired. Please search again." if exc.status in (404, 410)
+                            else "Seats could not be checked right now. Please try again.")
+    by_name = {s["name"]: s for s in data["seats"]}
+    chosen = []
+    for n in names:
+        s = by_name.get(n)
+        if not s or not s.get("available") or not s.get("fare"):
+            raise HTTPException(status_code=409, detail=f"Seat {n} is no longer available. Please choose another seat.")
+        chosen.append({"name": n, "fare": s["fare"]})
+    if data["boarding"] and body.boarding_id not in {p["id"] for p in data["boarding"]}:
+        raise HTTPException(status_code=400, detail="Choose a boarding point.")
+    if data["dropping"] and body.dropping_id not in {p["id"] for p in data["dropping"]}:
+        raise HTTPException(status_code=400, detail="Choose a dropping point.")
+    total = round(sum(s["fare"] for s in chosen), 2)
+    if not _SIGN:
+        raise HTTPException(status_code=503, detail="Booking is not available right now.")
+    return {"seats": chosen, "total": total, "price_token": _SIGN(body.item_id, total), "currency": "INR"}
+
+
+@router.get("/buses/live/shape")
+async def bus_shape(request: Request):
+    """The KEYS of the company's last bus answers (no values, no ids): what the readers above have to understand."""
+    _limit(request, "shape", 10)
+    return {"base_set": bool(base()), "answers": _SHAPES}

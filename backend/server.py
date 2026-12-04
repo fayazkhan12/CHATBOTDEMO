@@ -40,10 +40,12 @@ from starlette.middleware.cors import CORSMiddleware
 try:
     import chat_memory as cmem
     import chat_rooms
+    import chat_bus
     import geo
 except ImportError:  # the app was started from the repo root as backend.server
     from backend import chat_memory as cmem
     from backend import chat_rooms
+    from backend import chat_bus
     from backend import geo
 
 # backend -> AI chatbot -> modules -> src -> project root
@@ -1301,7 +1303,21 @@ async def travel_search(req: SearchRequest, request: Request):
             mode = "LIVE"
         elif live:
             live_note = live.get("note")       # why there is nothing to show
-    if not results and req.service != "hotels":
+    bus_note: Optional[str] = None
+    if req.service == "buses" and _bus_live is not None and BUS_LIVE and req.origin.strip() and req.destination.strip():
+        try:
+            got = await _bus_live.search(req.origin.strip(), req.destination.strip(), sd, req.travellers)
+        except Exception:
+            logger.exception("live bus search failed")
+            got = {"items": [], "note": "down"}
+        if got["items"]:
+            results, mode = got["items"], "LIVE"
+        elif got["note"] == "none":
+            bus_note = cmem.fixed("buses_none", req.lang or "en")
+            mode = "LIVE"                       # a live answer: no bus on this route and day (no sample buses in its place)
+        else:
+            bus_note = cmem.fixed("buses_demo", req.lang or "en")
+    if not results and req.service != "hotels" and not (req.service == "buses" and mode == "LIVE"):
         results = _mock_results(req)
         for r in results:  # the details and payment pages show these
             r["guests"] = req.travellers
@@ -1313,7 +1329,7 @@ async def travel_search(req: SearchRequest, request: Request):
         results.sort(key=lambda r: r["price"])
     elif req.sort == "rating" and req.service == "hotels":
         results.sort(key=lambda r: (-r.get("rating", 0), -r.get("review_count", 0)))   # guest rating first, then the more reviewed hotel
-    note = live_note if req.service == "hotels" else None
+    note = live_note if req.service == "hotels" else bus_note
     if req.service == "hotels" and not results:
         note = live_note or cmem.fixed("hotels_unavailable", req.lang or "en")
     for r in results:
@@ -1391,6 +1407,9 @@ _ITEM_KEYS = [
     "stars", "review_count",
     "recommendation_id", "room_name", "cancellation", "board",
     "lat", "lng",
+    # a live bus (bus_live.py)
+    "tui", "bus_service_id", "provider_code", "journey_date", "seats_left", "fare_per_seat",
+    "seats", "boarding", "dropping",
 ]
 
 
@@ -1610,6 +1629,8 @@ def _is_demo_item(item_id: Any) -> bool:
     Hotels (ak-) are live offers, but their booking stays a demo until REAL_HOTEL_BOOKINGS is on.
     Decided from the id, which the signed price covers, never from what the browser sends."""
     if str(item_id or "")[:3] in ("fl-", "bu-", "ca-"):
+        return True
+    if str(item_id or "")[:3] == "bl-":         # a live bus: the seats are real, the booking is not (bus_live.REAL_BUS_BOOKINGS)
         return True
     return not REAL_HOTEL_BOOKINGS
 
@@ -2805,6 +2826,18 @@ async def _answer(contents: list, system_text: str, named: str, today: date, tri
         return cmem.fixed("ask_city", lang), None
 
 
+async def _bus_text(row: Dict[str, Any], topic: str, lang: str) -> str:
+    if _bus_live is None or not row.get("jd"):
+        return chat_bus.bus_reply(row, topic, None, lang, "down")
+    try:
+        details = await _bus_live.fetch_detail(row["tui"], row["bsid"], row["jd"], row.get("pc", ""))
+    except Exception as exc:
+        status = getattr(exc, "status", None)
+        logger.warning("Chat bus details failed: %s %s", type(exc).__name__, status)
+        return chat_bus.bus_reply(row, topic, None, lang, "expired" if status in (404, 410) else "down")
+    return chat_bus.bus_reply(row, topic, details, lang)
+
+
 async def _rooms_text(row: Dict[str, Any], lang: str) -> str:
     live = globals().get("_hotel_live")
     if live is None:
@@ -2853,6 +2886,14 @@ async def chat_stream(req: ChatRequest, request: Request):
 
         # "pehle hotel ke rooms dikhao": the rooms of a hotel on screen, straight from the company's rooms API (the model never
         # sees room prices, so it can not get them wrong)
+        bus_q = chat_bus.bus_request(results, user_text, selection)
+        if bus_q:
+            text_out = await _bus_text(bus_q[0], bus_q[1], lang)
+            yield f"data: {json.dumps({'type': 'token', 'text': text_out}, ensure_ascii=False)}\n\n"
+            _spawn(_log_chat(user_text, text_out, req.language))
+            yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
+            return
+
         asked = chat_rooms.rooms_request(results, user_text, selection)
         if asked:
             text_out = await _rooms_text(asked, lang)
@@ -2921,6 +2962,18 @@ async def chat_stream(req: ChatRequest, request: Request):
 
 
 # ---------- app wiring ----------
+BUS_LIVE = os.environ.get("BUS_LIVE", "1") != "0"     # live buses from the company bus API; 0 = sample buses only
+_bus_live = None
+try:  # live buses (search, seats, boarding points, cancellation, amenities); an optional feature must never stop the API
+    try:
+        import bus_live as _bus_live
+    except ImportError:
+        from backend import bus_live as _bus_live
+    _bus_live.setup(sign=_price_token, rate_limit=_rate_limit, client_ip=_client_ip)
+    app.include_router(_bus_live.router)
+except Exception:
+    logger.exception("live buses are switched off")
+    _bus_live = None
 try:  # live hotel photos, rooms and prices (patch_live); an optional feature must never stop the API from starting
     try:
         import hotel_live as _hotel_live

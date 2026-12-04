@@ -189,6 +189,10 @@ function digestOf(card) {
     location: card.location || undefined, extra: bits.join(", ") || undefined, meta: Array.isArray(card.meta) ? card.meta.slice(0, 3) : undefined,
     // a live hotel: lets the chat answer "pehle hotel ke rooms dikhao" (the server never shows these ids to the model)
     ...(card.type === "hotel" && card.search_id && card.hotel_id ? { search_id: String(card.search_id), hotel_id: String(card.hotel_id), nights: nights || undefined } : {}),
+    // a live bus: "pehli bus ki cancellation / seats / boarding points"
+    ...(card.type === "bus" && card.tui && card.bus_service_id
+      ? { tui: String(card.tui), bus_service_id: String(card.bus_service_id), journey_date: card.journey_date || undefined, provider_code: card.provider_code || undefined }
+      : {}),
   };
 }
 
