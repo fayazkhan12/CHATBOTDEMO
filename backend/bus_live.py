@@ -37,7 +37,6 @@ REAL_BUS_BOOKINGS = False        # the company travel-itinerary + payment are no
 MAX_SEATS = 6
 SEARCH_TTL = int(os.environ.get("BUS_SEARCH_CACHE_S", "600"))   # a search (its tui) is reused for the same route and day
 DETAIL_TTL = 120
-BUS_PHOTO = "https://images.unsplash.com/photo-1612144431180-2d672779556c?auto=format&fit=crop&w=900&q=80"
 
 TUI_RE = re.compile(r"^[A-Za-z0-9:_.\-]{1,160}$")
 SID_RE = re.compile(r"^[A-Za-z0-9:_.\-]{1,80}$")
@@ -291,7 +290,7 @@ def clean_bus(raw: Dict[str, Any], *, tui: str, day: date, origin: str, destinat
         "departure": dep.isoformat() if dep else None, "arrival": arr.isoformat() if arr else None,
         "duration": _duration(dep, arr, _get(raw, "duration", "journeyDuration", "travelTime", "durationInMins")),
         "price": round(fare * travellers, 2), "fare_per_seat": round(fare, 2), "currency": "INR",
-        "image": BUS_PHOTO, "meta": meta[:4],
+        "meta": meta[:4],          # no stock photo: the card shows a bus icon (the company gives no bus pictures)
         "seats_left": int(seats_left) if seats_left else None,
         "rating": round(rating, 1) if rating and 0 < rating <= 5 else None,
         "tui": tui, "bus_service_id": sid, "provider_code": provider if CODE_RE.match(provider) else "",

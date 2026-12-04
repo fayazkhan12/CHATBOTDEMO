@@ -382,7 +382,6 @@ def _mock_results(req: SearchRequest) -> List[Dict[str, Any]]:
             "title": names[i], "brand": "AC sleeper (sample)", "origin": origin, "destination": city,
             "departure": f"{req.start_date}T{18 + i:02d}:00:00", "arrival": f"{next_day}T{7 + i:02d}:30:00",
             "duration": "13h 30m", "stops": 2, "price": 980 + i * 260, "currency": "INR",
-            "image": "https://images.unsplash.com/photo-1612144431180-2d672779556c?auto=format&fit=crop&w=900&q=80",
             "meta": ["Charging point", "Blanket included"],
         } for i in range(5)]
     names = ["Airport Transfer (sample)", "Executive Sedan (sample)", "Outstation Cab (sample)", "Premium Cab (sample)", "Chauffeur Drive (sample)"]

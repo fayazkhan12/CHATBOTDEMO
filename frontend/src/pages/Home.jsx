@@ -9,7 +9,7 @@ import { http } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useChat, sendMessage, loadMore as storeLoadMore, retrySearch, clearChat, undoClear, setOwner, noteSelection, selectionFromItem, visibleCards } from "../lib/chatstore";
 import { rideUrl } from "../lib/rides";
-import { perNightLine, stayLabel, money } from "../lib/format";
+import { perNightLine, stayLabel, money, clockTime } from "../lib/format";
 import { speak, stopSpeaking as cancelSpeech, unlockAudio, playThinkingCue, prefetchCues, getVoiceGender, getVoiceMode, setVoiceMode } from "../lib/tts";
 
 // Labels under the result cards, in the language the user wrote in
@@ -100,6 +100,16 @@ function RideQuote({ ride, onOpen }) {
 
 // The photo of a result card in the chat. A card without a photo (or with one that does not load) shows a plain placeholder.
 const CARD_ICON = { hotel: Hotel, flight: Plane, bus: BusFront, cab: Car };
+// a bus or flight card: "21:00 → 06:00 (+1) · 9h 00m"
+function tripLine(card) {
+  if (card.type !== "bus" && card.type !== "flight") return "";
+  const dep = clockTime(card.departure);
+  const arr = clockTime(card.arrival);
+  if (!dep) return card.duration || "";
+  const next = arr && String(card.arrival).slice(0, 10) > String(card.departure).slice(0, 10) ? " (+1)" : "";
+  return `${dep}${arr ? ` → ${arr}${next}` : ""}${card.duration ? ` · ${card.duration}` : ""}`;
+}
+
 function CardPhoto({ card }) {
   const [broken, setBroken] = useState(false);
   const Icon = CARD_ICON[card.type] || Hotel;
@@ -176,6 +186,8 @@ const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onR
                 <h4>{card.title}</h4>
                 <small>{card.brand}</small>
                 {perNightLine(card) ? <small className="per-night" data-testid="per-night">{perNightLine(card)}</small> : null}
+                {tripLine(card) ? <small className="per-night" data-testid="trip-line">{tripLine(card)}</small> : null}
+                {card.type === "bus" && (card.meta || []).length ? <small className="trip-tags">{card.meta.slice(0, 3).join(" · ")}</small> : null}
                 <div className="inline-footer">
                   <strong>{money(card.price)}{stayLabel(card) ? <span className="stay-label" data-testid="stay-total">{stayLabel(card)}</span> : null}</strong>
                   <button className="inline-cta" data-testid={`inline-book-${card.id}`}>View <ArrowRight size={12}/></button>
