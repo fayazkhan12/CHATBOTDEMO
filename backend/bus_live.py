@@ -409,9 +409,35 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
         note = ""
     elif raw:
         note = "down"                   # buses came back but could not be read
+    elif last_status in (0, 503, 504):
+        note = "down"
+    elif last_status == 502:
+        note = "route"                  # the supplier fails this route outright ("AKBAR bus getexpresssearch failed"): another date won't help
     else:
-        note = "down" if last_status in (0, 503, 504) else "none"
+        note = "none"                   # the route works, there is just no bus that day
     return {"items": out, "note": note}
+
+
+# The company's own city list (POST /bus/stations: [{name, type: from | to | popular}]), to suggest routes that work.
+_STATIONS: Dict[str, Any] = {"until": 0.0, "names": []}
+
+
+async def stations() -> List[str]:
+    if _STATIONS["until"] > time.time():
+        return _STATIONS["names"]
+    names: List[str] = []
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=5.0)) as client:
+            body = await _post(client, "/stations", {}, "stations")
+        rows = body.get("data") if isinstance(body, dict) else body
+        for r in rows if isinstance(rows, list) else []:
+            n = _text(_get(r, "name", "cityName", "city") if isinstance(r, dict) else r, 40)
+            if n and n.lower() not in {x.lower() for x in names}:
+                names.append(n)
+    except BusError as exc:
+        log.warning("bus stations failed: %s", exc)
+    _STATIONS.update(until=time.time() + (3600 if names else 120), names=names[:12])
+    return _STATIONS["names"]
 
 
 # ------------------------------------------------------------------------------------------------ one bus: seats, points, rules

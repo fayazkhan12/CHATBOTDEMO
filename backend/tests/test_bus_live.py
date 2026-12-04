@@ -146,6 +146,9 @@ def real(r: httpx.Request):
     if p.endswith("/bus/seat-layout"): return httpx.Response(200, json=REAL_LAYOUT)
     if p.endswith("/bus/cancellation-policy"): return httpx.Response(200, json=REAL_POLICY)
     if p.endswith("/bus/amenities"): return httpx.Response(200, json=REAL_AMEN)
+    if p.endswith("/bus/stations"):
+        return httpx.Response(200, json={"success": True, "data": [{"name": n, "type": t, "alternateCity": None} for n, t in
+                                         [("Chennai", "from"), ("Delhi", "from"), ("Bangalore", "to"), ("Chennai", "to"), ("Pune", "popular")]]})
     return httpx.Response(404)
 class RealFake(Real):
     def __init__(self, *a, **k): k["transport"] = httpx.MockTransport(real); super().__init__(*a, **k)
@@ -166,7 +169,8 @@ eq(q.get("total"), 229.0, "real quote")
 SHAPE["route"] = "Jaipur"; calls2["results"] = 0
 import time as _t; t0 = _t.time()
 r = c.post("/api/travel/search", json={**body, "origin": "Delhi", "destination": "Jaipur", "lang": "hinglish"}).json()
-eq((r["results"], calls2["results"] <= 2, "nahi mili" in (r["note"] or "")), ([], True, True), "supplier 502 -> 'no bus', stops after 2 tries")
+print(r["note"])
+eq((r["results"], calls2["results"] <= 2, "route abhi" in (r["note"] or ""), "kisi bhi date" in (r["note"] or "")), ([], True, True, True), "supplier 502 -> route not served, stops after 2 tries")
 
 # the company server down -> sample buses, clearly marked
 def down(r): return httpx.Response(503)

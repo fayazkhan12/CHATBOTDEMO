@@ -1314,6 +1314,18 @@ async def travel_search(req: SearchRequest, request: Request):
         elif got["note"] == "none":
             bus_note = cmem.fixed("buses_none", req.lang or "en")
             mode = "LIVE"                       # a live answer: no bus on this route and day (no sample buses in its place)
+        elif got["note"] == "route":
+            # the supplier does not serve this route at all: say so (another date won't help) and name the cities that work
+            lang_ = req.lang or "en"
+            try:
+                cities = await _bus_live.stations()
+            except Exception:
+                cities = []
+            asked = {req.origin.strip().lower(), req.destination.strip().lower()}
+            cities = [c for c in cities if c.lower() not in asked]      # the two cities that just failed are no suggestion
+            hint = cmem.fixed("buses_cities", lang_).format(list=", ".join(cities)) if cities else ""
+            bus_note = cmem.fixed("buses_route", lang_).format(from_=req.origin.strip().title(), to=req.destination.strip().title(), cities=hint)
+            mode = "LIVE"
         else:
             bus_note = cmem.fixed("buses_demo", req.lang or "en")
     if not results and req.service != "hotels" and not (req.service == "buses" and mode == "LIVE"):
