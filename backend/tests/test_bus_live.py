@@ -14,7 +14,7 @@ def eq(a, b, m):
     else: print("ok", m)
 
 TUI = "f4c6ba64-0c3b-425d-9b4d-cbdcb86adffc:1b7cb33a-77a3-44e9-a3e7-f95806e87e68:202612101553224022"
-SHAPE = {"v": "A"}
+SHAPE = {"v": "A", "route": ""}
 calls = {"search": 0, "results": 0}
 
 def buses():
@@ -112,6 +112,61 @@ r = c.post("/api/travel/search", json={**body, "destination": "Agra"}).json()
 b = r["results"][0]
 eq((r["mode"], b["title"], b["fare_per_seat"], b["departure"][11:16], b["duration"]), ("LIVE", "Hans Travels", 1250.5, "22:15", "7h 30m"), "shape B")
 eq(bool(c.get("/api/buses/live/shape").json()["answers"].get("search")), True, "shape endpoint")
+
+# the real company answers (captured from api-dev on 4 Dec 2026, Chennai -> Bangalore)
+REAL_BUS = {"busServiceId": "2000005558220079254", "provider": "RB", "operatorName": "RB", "operatorId": 28497314,
+            "busType": "scania AC Seater/Sleeper Luxury (1+1)", "from": "Chennai", "to": "Bangalore", "departureTime": "2026-12-10T13:00:00",
+            "arrivalTime": "2026-12-11T05:00:00", "durationMinutes": 960, "availableSeats": 20, "customerFare": 229, "refundable": False,
+            "partialCancellation": True, "zeroCancellation": False, "pickups": [{"address": "Adyar", "time": "13:00"}],
+            "dropoffs": [{"address": "asd", "time": "05:00"}]}
+REAL_LAYOUT = {"success": True, "message": "Bus seat layout fetched successfully", "data": {"tui": TUI, "totalNoofRows": 0, "totalNoofColumns": 0,
+    "seats": [{"seatName": "1", "seatType": "Lower seater", "isAvailable": True, "seatStatus": 0, "isLadies": 0, "malesSeat": False,
+               "columnNo": 1, "rowNo": 0, "height": 1, "width": 1, "xValue": 0, "yValue": 1, "zValue": 0, "customerFare": 229},
+              {"seatName": "6", "seatType": "Lower seater", "isAvailable": False, "seatStatus": 0, "isLadies": 1, "columnNo": 1, "rowNo": 1,
+               "zValue": 0, "customerFare": 229},
+              {"seatName": "21", "seatType": "Upper sleeper", "isAvailable": True, "seatStatus": 0, "isLadies": 0, "columnNo": 0, "rowNo": 0,
+               "height": 1, "width": 2, "zValue": 1, "customerFare": 229}],
+    "pickPoints": [{"name": "Adyar", "time": "2026-12-10T13:00:00", "landMark": "bjks", "address": "Adyar", "contactNumber": "234567890", "buid": "198723", "duid": None}],
+    "dropPoints": [{"name": "7th Block", "time": "2026-12-11T05:00:00", "landMark": "fghj", "address": "7th Block", "contactNumber": "2345", "buid": None, "duid": "198726"}]}}
+REAL_POLICY = {"success": True, "data": {"tui": TUI, "policies": [
+    {"cancellationTime": "Within 12 Hrs", "cancellationCharges": 1045, "deductionPercentage": "100%"},
+    {"cancellationTime": "Between 12 to 24 Hrs", "cancellationCharges": 522, "deductionPercentage": "50%"},
+    {"cancellationTime": "Before 24 Hrs", "cancellationCharges": 104, "deductionPercentage": "10%"}]}}
+REAL_AMEN = {"success": True, "data": {"tui": TUI, "amenities": [], "amenitiesProvided": False}}
+calls2 = {"results": 0}
+def real(r: httpx.Request):
+    p = r.url.path
+    if p.endswith("/bus/search"):
+        return httpx.Response(200, json={"success": True, "message": "Bus search started", "data": {"tui": TUI, "completed": False, "buses": [], "notices": []}, "meta": None})
+    if p.endswith("/bus/search/results"):
+        calls2["results"] += 1
+        if "Jaipur" in SHAPE["route"]:
+            return httpx.Response(502, json={"success": False, "message": "AKBAR bus getexpresssearch failed", "error": {"statusCode": 502}})
+        return httpx.Response(200, json={"success": True, "message": "Bus search completed", "data": {"tui": TUI, "completed": True, "buses": [REAL_BUS], "notices": []}})
+    if p.endswith("/bus/seat-layout"): return httpx.Response(200, json=REAL_LAYOUT)
+    if p.endswith("/bus/cancellation-policy"): return httpx.Response(200, json=REAL_POLICY)
+    if p.endswith("/bus/amenities"): return httpx.Response(200, json=REAL_AMEN)
+    return httpx.Response(404)
+class RealFake(Real):
+    def __init__(self, *a, **k): k["transport"] = httpx.MockTransport(real); super().__init__(*a, **k)
+bus_live.httpx.AsyncClient = RealFake
+bus_live._SEARCHES.clear(); bus_live._DETAILS.clear(); SHAPE["route"] = "Chennai"
+r = c.post("/api/travel/search", json={**body, "origin": "Chennai", "destination": "Bangalore", "travellers": 1}).json()
+x = r["results"][0]
+eq((r["mode"], x["title"], x["fare_per_seat"], x["departure"][11:16], x["duration"], x["meta"][:2]),
+   ("LIVE", "RB", 229.0, "13:00", "16h 00m", ["AC", "Sleeper"]), "real bus card")
+ref = {k: x[k] for k in ("tui", "bus_service_id", "journey_date", "provider_code")}
+d = c.post("/api/buses/live/detail", json=ref).json()
+eq([(s["name"], s["available"], s["upper"], s.get("ladies")) for s in d["seats"]], [("1", True, False, False), ("6", False, False, True), ("21", True, True, False)], "real seats")
+eq((d["boarding"][0]["id"], d["boarding"][0]["time"], d["dropping"][0]["id"]), ("198723", "13:00", "198726"), "real points (buid / duid)")
+eq(d["cancellation"][0], "Within 12 Hrs: 100% deducted (₹1,045)", "real policy")
+eq(d["amenities"], [], "no amenities")
+q = c.post("/api/buses/live/quote", json={**ref, "item_id": x["id"], "seats": ["21"], "boarding_id": "198723", "dropping_id": "198726"}).json()
+eq(q.get("total"), 229.0, "real quote")
+SHAPE["route"] = "Jaipur"; calls2["results"] = 0
+import time as _t; t0 = _t.time()
+r = c.post("/api/travel/search", json={**body, "origin": "Delhi", "destination": "Jaipur", "lang": "hinglish"}).json()
+eq((r["results"], calls2["results"] <= 2, "nahi mili" in (r["note"] or "")), ([], True, True), "supplier 502 -> 'no bus', stops after 2 tries")
 
 # the company server down -> sample buses, clearly marked
 def down(r): return httpx.Response(503)

@@ -225,7 +225,7 @@ def _duration(dep: Optional[datetime], arr: Optional[datetime], raw: Any) -> str
 
 # ------------------------------------------------------------------------------------------------ buses
 _BUS_ID = ("busServiceId", "serviceId", "busServiceID", "routeScheduleId", "resultIndex", "busId", "scheduleId", "id")
-_FARE = ("fare", "minFare", "lowestFare", "startingFare", "price", "totalFare", "netFare", "seatFare", "baseFare", "fares", "busPrice",
+_FARE = ("customerFare", "fare", "minFare", "lowestFare", "startingFare", "price", "totalFare", "netFare", "seatFare", "baseFare", "fares", "busPrice",
          "fareDetails", "amount")
 _DEP = ("departureTime", "depTime", "departure", "startTime", "dt", "departureDateTime", "deptTime")
 _ARR = ("arrivalTime", "arrTime", "arrival", "endTime", "at", "arrivalDateTime")
@@ -350,6 +350,7 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
         async with lock:
             raw: List[Dict[str, Any]] = []
             tui = ""
+            last_status = 200
             hit = _SEARCHES.get(key)
             if hit and time.time() - hit[1] < SEARCH_TTL:
                 try:
@@ -370,14 +371,18 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
                 if not tui and not raw:
                     log.warning("bus search: no tui and no buses in the answer")
                     return {"items": [], "note": "down"}
-                tries = 0
-                while tui and tries < 12 and (not raw or not _done(body)):
+                tries, failed, last_status = 0, 0, 200
+                while tui and tries < 12 and failed < 2 and (not raw or not _done(body)):
                     await sleep(2.5 if tries else 1.0)
                     tries += 1
                     try:
                         body = await _post(client, "/search/results", {"tui": tui}, "results")
                     except BusError as exc:
+                        # 502 "AKBAR bus getexpresssearch failed": the supplier has nothing for this route (it says so at once);
+                        # 504 "AKBAR bus API timed out": the supplier is slow. Neither gets better by asking 12 times.
                         log.warning("bus results failed: %s", exc)
+                        failed += 1
+                        last_status = exc.status
                         if exc.status in (400, 404, 410):
                             break
                         continue
@@ -401,7 +406,13 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
     out.sort(key=lambda x: (x.get("departure") or "9999", x["price"]))
     if raw and not out:
         log.warning("bus search: %d buses came back but none could be read (see /api/buses/live/shape)", len(raw))
-    return {"items": out, "note": "" if out else ("none" if not raw else "down")}
+    if out:
+        note = ""
+    elif raw:
+        note = "down"                   # buses came back but could not be read
+    else:
+        note = "down" if last_status in (0, 503, 504) else "none"
+    return {"items": out, "note": note}
 
 
 # ------------------------------------------------------------------------------------------------ one bus: seats, points, rules
@@ -429,7 +440,7 @@ def clean_seat(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         avail = not booked
     ladies = _truthy(_get(s, "ladiesSeat", "isLadiesSeat", "ladies", "isLadies", "reservedForLadies", "femaleOnly"))
     upper = _truthy(_get(s, "isUpper", "upper", "upperDeck", "isUpperDeck"))
-    deck = _text(_get(s, "deck", "zIndex", "berth"), 10).lower()
+    deck = _text(_get(s, "zValue", "deck", "zIndex", "berth"), 10).lower()
     if upper is None and deck:
         upper = deck in ("1", "upper", "u", "true")
     kind = _text(_get(s, "seatType", "type", "berthType"), 20).lower()
@@ -443,6 +454,11 @@ def clean_seat(s: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         "ladies": bool(ladies), "upper": bool(upper), "sleeper": sleeper,
         "row": int(row) if row is not None else None, "col": int(col) if col is not None else None,
     }.items() if v is not None}
+
+
+def _hhmm(t: Any) -> str:
+    m = re.search(r"T(\d{2}:\d{2})", str(t or ""))
+    return m.group(1) if m else _text(t, 30)
 
 
 def _points(body: Any, *names: str) -> List[Dict[str, Any]]:
@@ -460,8 +476,8 @@ def _points(body: Any, *names: str) -> List[Dict[str, Any]]:
             continue
         t = _get(p, "time", "bpTime", "dpTime", "pointTime", "cityPointTime", "prime", "departureTime", "arrivalTime")
         out.append({k: v for k, v in {
-            "id": pid, "name": name, "time": _text(t, 30) if not isinstance(t, (int, float)) else str(int(t)),
-            "address": _text(_get(p, "address", "landmark", "cityPointAddress", "locationAddress"), 120),
+            "id": pid, "name": name, "time": _hhmm(t) if not isinstance(t, (int, float)) else str(int(t)),
+            "address": _text(_get(p, "address", "landMark", "landmark", "cityPointAddress", "locationAddress"), 120),
             "phone": None,
         }.items() if v})
     return out
@@ -477,7 +493,13 @@ def _policy(body: Any) -> List[str]:
                        "charge", "deduction", "penalty", "refundPercent")
             amt = _get(r, "amount", "chargeAmount", "cancellationAmount", "refundAmount")
             txt = _text(_get(r, "policy", "description", "text", "message", "rule", "condition"), 160)
-            if txt:
+            when_txt = _text(_get(r, "cancellationTime", "timeSlot", "window"), 60)
+            ded = _text(_get(r, "deductionPercentage", "deductionPercent"), 10)
+            chg = _num(_get(r, "cancellationCharges", "cancellationCharge", "charges"))
+            if when_txt and (ded or chg is not None):
+                parts = [p for p in (f"{ded} deducted" if ded else "", f"₹{round(chg):,}" if chg is not None else "") if p]
+                out.append(f"{when_txt}: " + (f"{parts[0]} ({parts[1]})" if len(parts) == 2 else parts[0]))
+            elif txt:
                 out.append(txt)
             elif pct is not None or amt is not None:
                 when = ""
@@ -540,8 +562,8 @@ async def fetch_detail(tui: str, sid: str, day: str, provider: str) -> Dict[str,
         warnings.append("seat layout unavailable")
     else:
         seats = [x for x in (clean_seat(s) for s in _seat_list(layout)[:80]) if x]
-        boarding = _points(layout, "boardingPoints", "boardingPoint", "bpDetails", "boardingTimes", "boarding", "bpList")
-        dropping = _points(layout, "droppingPoints", "droppingPoint", "dpDetails", "droppingTimes", "dropping", "dpList")
+        boarding = _points(layout, "pickPoints", "boardingPoints", "boardingPoint", "bpDetails", "boardingTimes", "boarding", "bpList")
+        dropping = _points(layout, "dropPoints", "droppingPoints", "droppingPoint", "dpDetails", "droppingTimes", "dropping", "dpList")
     data = {
         "seats": seats,
         "has_upper": any(s.get("upper") for s in seats),
