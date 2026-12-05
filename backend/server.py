@@ -2862,7 +2862,7 @@ async def _bus_text(row: Dict[str, Any], topic: str, lang: str) -> str:
     if _bus_live is None or not row.get("jd"):
         return chat_bus.bus_reply(row, topic, None, lang, "down")
     try:
-        details = await _bus_live.fetch_detail(row["tui"], row["bsid"], row["jd"], row.get("pc", ""))
+        details = await _bus_live.checked_detail(row["tui"], row["bsid"], row["jd"], row.get("pc", ""))
     except Exception as exc:
         status = getattr(exc, "status", None)
         logger.warning("Chat bus details failed: %s %s", type(exc).__name__, status)
@@ -3001,7 +3001,8 @@ try:  # live buses (search, seats, boarding points, cancellation, amenities); an
         import bus_live as _bus_live
     except ImportError:
         from backend import bus_live as _bus_live
-    _bus_live.setup(sign=_price_token, rate_limit=_rate_limit, client_ip=_client_ip)
+    _bus_live.setup(sign=_price_token, rate_limit=_rate_limit, client_ip=_client_ip,
+                    get_item=lambda item_id: _cached_item(item_id))      # defined below; looked up when called
     app.include_router(_bus_live.router)
 except Exception:
     logger.exception("live buses are switched off")

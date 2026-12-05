@@ -43,13 +43,15 @@ SID_RE = re.compile(r"^[A-Za-z0-9:_.\-]{1,80}$")
 CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{0,20}$")
 
 _SIGN: Optional[Callable[[str, float], str]] = None
+_GET_ITEM: Optional[Callable] = None        # the bus card as it was searched (its list fare), kept on the server
 _RATE: Optional[Callable[[str, int, int], None]] = None
 _IP: Optional[Callable[[Request], str]] = None
 
 
-def setup(sign: Callable[[str, float], str], rate_limit: Callable[[str, int, int], None], client_ip: Callable[[Request], str]) -> None:
-    global _SIGN, _RATE, _IP
-    _SIGN, _RATE, _IP = sign, rate_limit, client_ip
+def setup(sign: Callable[[str, float], str], rate_limit: Callable[[str, int, int], None], client_ip: Callable[[Request], str],
+          get_item: Optional[Callable] = None) -> None:
+    global _SIGN, _RATE, _IP, _GET_ITEM
+    _SIGN, _RATE, _IP, _GET_ITEM = sign, rate_limit, client_ip, get_item
 
 
 def _limit(request: Request, what: str, n: int = 40) -> None:
@@ -690,6 +692,37 @@ async def fetch_detail(tui: str, sid: str, day: str, provider: str) -> Dict[str,
 
 _DETAILS: Dict[str, Tuple[float, Dict[str, Any]]] = {}
 
+# The company's dev API sometimes puts a wrong number in a seat's customerFare: ₹5.25 / ₹10.5 / ₹73.5 for a bus listed at
+# ₹105 / ₹110 / ₹174 (about 5% of the fare: the tax, not the fare). A seat is never sold at such a price: a seat priced under
+# FARE_FLOOR x the bus's own list fare is shown as not bookable, with a note. The real fix is in the company API.
+FARE_FLOOR = 0.5
+
+
+def guard_fares(data: Dict[str, Any], list_fare: Optional[float]) -> Dict[str, Any]:
+    if not list_fare or list_fare <= 0:
+        return data
+    seats, bad = [], 0
+    for x in data.get("seats") or []:
+        if x.get("fare") and x["fare"] < list_fare * FARE_FLOOR:
+            bad += 1
+            x = {**x, "available": False, "price_problem": True}
+        seats.append(x)
+    if bad:
+        log.warning("bus seat fares look wrong: %d seat(s) under %.0f%% of the list fare %.2f", bad, FARE_FLOOR * 100, list_fare)
+    return {**data, "seats": seats, "price_problem": bad, "list_fare": list_fare}
+
+
+async def checked_detail(tui: str, sid: str, day: str, provider: str) -> Dict[str, Any]:
+    """fetch_detail + the fare guard, against the list fare of the card that was searched (server-side, never the browser's)."""
+    data = await fetch_detail(tui, sid, day, provider)
+    item = None
+    if _GET_ITEM:
+        try:
+            item = await _GET_ITEM(item_id_for(tui, sid))
+        except Exception:
+            item = None
+    return guard_fares(data, _num((item or {}).get("fare_per_seat")))
+
 
 # ------------------------------------------------------------------------------------------------ routes
 class BusRef(BaseModel):
@@ -721,7 +754,7 @@ async def bus_detail(ref: BusRef, request: Request):
     _check(ref)
     _limit(request, "detail")
     try:
-        return await fetch_detail(ref.tui, ref.bus_service_id, ref.journey_date, ref.provider_code)
+        return await checked_detail(ref.tui, ref.bus_service_id, ref.journey_date, ref.provider_code)
     except BusError as exc:
         if exc.status in (404, 410):
             raise HTTPException(status_code=410, detail="This bus search has expired. Please search again.")
@@ -741,7 +774,7 @@ async def bus_quote(body: QuoteIn, request: Request):
     if not names:
         raise HTTPException(status_code=400, detail="Choose a seat.")
     try:
-        data = await fetch_detail(body.tui, body.bus_service_id, body.journey_date, body.provider_code)
+        data = await checked_detail(body.tui, body.bus_service_id, body.journey_date, body.provider_code)
     except BusError as exc:
         raise HTTPException(status_code=410 if exc.status in (404, 410) else 502,
                             detail="This bus search has expired. Please search again." if exc.status in (404, 410)
@@ -751,7 +784,8 @@ async def bus_quote(body: QuoteIn, request: Request):
     for n in names:
         s = by_name.get(n)
         if not s or not s.get("available") or not s.get("fare"):
-            raise HTTPException(status_code=409, detail=f"Seat {n} is no longer available. Please choose another seat.")
+            raise HTTPException(status_code=409, detail=f"The price of seat {n} did not come through correctly. Please choose another seat."
+                                if s and s.get("price_problem") else f"Seat {n} is no longer available. Please choose another seat.")
         chosen.append({"name": n, "fare": s["fare"]})
     if data["boarding"] and body.boarding_id not in {p["id"] for p in data["boarding"]}:
         raise HTTPException(status_code=400, detail="Choose a boarding point.")

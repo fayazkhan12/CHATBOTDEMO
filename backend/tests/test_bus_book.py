@@ -106,6 +106,17 @@ eq(c.post(f"/api/buses/book/{bid}/cancel", json={"seats": ["1W"]}).status_code, 
 x = c.post(f"/api/buses/book/{bid}/cancel", json={"seats": ["2W"]}).json()
 eq(x["status"], "cancelled", "all seats -> booking cancelled")
 
+# a seat whose price came through wrong (the company dev API: ₹47.25 for a ₹945 bus) is closed, never sold
+LAYOUT["data"]["seats"].append({"seatName": "9", "seatType": "Lower seater", "isAvailable": True, "isLadies": 0, "columnNo": 3, "rowNo": 0, "zValue": 0, "customerFare": 47.25})
+bus_live._DETAILS.clear()
+d2 = c.post("/api/buses/live/detail", json=ref).json()
+s9 = next(x for x in d2["seats"] if x["name"] == "9")
+eq((s9["available"], s9.get("price_problem"), d2["price_problem"], d2["list_fare"]), (False, True, 1, 945.0), "wrong seat price closed")
+x = c.post("/api/buses/book/hold", json={**base, "seats": ["9"], "passengers": [{**P1, "seat": "9"}]})
+eq((x.status_code, "did not come through" in x.json()["detail"]), (409, True), "wrong-price seat can't be held")
+q9 = c.post("/api/buses/live/quote", json={**ref, "item_id": bus["id"], "seats": ["9"], "boarding_id": "18944739", "dropping_id": "18944757"})
+eq(q9.status_code, 409, "wrong-price seat can't be quoted")
+
 # the refund window
 rules = d["cancellation_rules"]
 eq([bus_book.refund_for(1000, h_, rules)["refund"] for h_ in (2, 12, 30)], [0.0, 500.0, 900.0], "within 12h / 12-24h / >24h")

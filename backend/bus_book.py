@@ -170,7 +170,7 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
     if not item:
         raise HTTPException(status_code=410, detail="This bus search has expired. Please search again.")
     try:
-        data = await bus_live.fetch_detail(body.tui, body.bus_service_id, body.journey_date, body.provider_code)
+        data = await bus_live.checked_detail(body.tui, body.bus_service_id, body.journey_date, body.provider_code)
     except bus_live.BusError as exc:
         gone = exc.status in (404, 410)
         raise HTTPException(status_code=410 if gone else 502, detail="This bus search has expired. Please search again." if gone
@@ -179,6 +179,8 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
     people: List[Dict[str, Any]] = []
     for p in body.passengers:
         s = seat_map.get(p.seat)
+        if s and s.get("price_problem"):
+            raise HTTPException(status_code=409, detail=f"The price of seat {p.seat} did not come through correctly. Please choose another seat.")
         if not s or not s.get("available") or not s.get("fare"):
             raise HTTPException(status_code=409, detail=f"Seat {p.seat} is no longer available. Please choose another seat.")
         if s.get("ladies") and p.title in MALE_TITLES:

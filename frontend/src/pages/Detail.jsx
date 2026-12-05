@@ -45,7 +45,7 @@ function SeatDeck({ seats, picked, onToggle, label }) {
               style={grid ? { gridRow: s.row + 1, gridColumn: s.col + 1 } : undefined}
               disabled={!s.available}
               aria-pressed={on}
-              title={s.available ? `Seat ${s.name}${s.fare ? ` · ₹${Math.round(s.fare)}` : ""}${s.ladies ? " · ladies" : ""}` : `Seat ${s.name} · booked`}
+              title={s.available ? `Seat ${s.name}${s.fare ? ` · ₹${Math.round(s.fare)}` : ""}${s.ladies ? " · ladies" : ""}` : s.price_problem ? `Seat ${s.name} · price not available` : `Seat ${s.name} · booked`}
               onClick={() => onToggle(s.name)}
               data-testid="bus-seat"
             >
@@ -465,6 +465,13 @@ export default function Detail() {
           {isLiveBus && busState === "ready" && (
             <div className="detail-section" data-testid="bus-seats-section">
               <h3>{seatNeed === 1 ? "Choose your seat" : `Choose ${seatNeed} seats`}</h3>
+              {bus.price_problem > 0 && (
+                <p className="dl-note" role="note" data-testid="bus-price-problem">
+                  {busSeats.some((x) => x.available)
+                    ? `The price of ${bus.price_problem} seat${bus.price_problem === 1 ? "" : "s"} did not come through correctly from the bus partner, so ${bus.price_problem === 1 ? "it is" : "they are"} closed. The other seats are fine to book.`
+                    : "The seat prices of this bus did not come through correctly from the bus partner, so it can't be booked right now. Please choose another bus."}
+                </p>
+              )}
               {busSeats.length ? (
                 <>
                   <SeatDeck seats={busSeats.filter((x) => !x.upper)} picked={seatPick} onToggle={toggleSeat} label={bus.has_upper ? "Lower deck" : ""}/>
