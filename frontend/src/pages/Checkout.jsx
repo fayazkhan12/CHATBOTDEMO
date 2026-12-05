@@ -40,7 +40,7 @@ export default function Checkout() {
   useEffect(() => {
     http.get(`/bookings/${bookingId}`).then(({ data }) => {
       setBooking(data);
-      setForm(f => ({ ...f, name: cleanName(data.traveller?.name) || cleanName(user?.name), email: data.traveller?.email || user?.email || "" }));
+      setForm(f => ({ ...f, name: cleanName(data.traveller?.name) || cleanName(user?.name), email: data.traveller?.email || user?.email || "", phone: data.traveller?.phone || f.phone }));
     }).catch((err) => {
       if (err && err.response && err.response.status === 401) {
         toast.info("Please log in to continue.");
@@ -205,6 +205,13 @@ export default function Checkout() {
         <div className="booking-row"><span>Service</span><span style={{textTransform:'capitalize'}}>{booking.service}</span></div>
         {roomName ? <div className="booking-row" data-testid="summary-room"><span>Room</span><span className="dl-row-val">{roomName}</span></div> : null}
         {when ? <div className="booking-row" data-testid="summary-when"><span>{isHotel ? "Stay" : "Trip"}</span><span className="dl-row-val">{when}</span></div> : null}
+        {booking.bus ? (
+          <>
+            <div className="booking-row" data-testid="summary-seats"><span>Seats</span><span className="dl-row-val">{(booking.bus.passengers || []).map((p) => `${p.seat} (${p.first_name})`).join(", ")}</span></div>
+            {booking.bus.boarding && booking.bus.boarding.name ? <div className="booking-row"><span>Boarding</span><span className="dl-row-val">{booking.bus.boarding.time ? `${booking.bus.boarding.time} · ` : ""}{booking.bus.boarding.name}</span></div> : null}
+            {booking.bus.dropping && booking.bus.dropping.name ? <div className="booking-row"><span>Dropping</span><span className="dl-row-val">{booking.bus.dropping.time ? `${booking.bus.dropping.time} · ` : ""}{booking.bus.dropping.name}</span></div> : null}
+          </>
+        ) : null}
         {item.cancellation ? <div className="booking-row" data-testid="summary-cancel"><span>Cancellation</span><span className="dl-row-val">{item.cancellation}</span></div> : null}
         <div className="booking-row"><span>Booking ID</span><span style={{fontFamily:MONO}}>{booking.booking_id}</span></div>
         <div className="booking-row"><span>Taxes &amp; fees</span><span>Included</span></div>

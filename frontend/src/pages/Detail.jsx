@@ -77,6 +77,8 @@ export default function Detail() {
   const [seatPick, setSeatPick] = useState([]);
   const [boardId, setBoardId] = useState("");
   const [dropId, setDropId] = useState("");
+  const [pax, setPax] = useState({});            // seat -> { title, first_name, last_name, age }
+  const [paxContact, setPaxContact] = useState({ email: "", phone: "" });
   const [brokenPhotos, setBrokenPhotos] = useState({});
 
   // opened from a shared link or a new tab? then there is no page to go back to
@@ -201,22 +203,32 @@ export default function Detail() {
         if (seatPick.length !== need) { toast.info(`Choose ${need === 1 ? "a seat" : `${need} seats`} first.`); return; }
         if (bus.boarding && bus.boarding.length && !boardId) { toast.info("Choose your boarding point."); return; }
         if (bus.dropping && bus.dropping.length && !dropId) { toast.info("Choose your dropping point."); return; }
+        for (const seat of seatPick) {
+          const p = pax[seat] || {};
+          const age = Number(p.age);
+          if (!p.title || !(p.first_name || "").trim() || !(p.last_name || "").trim() || !(age >= 1 && age <= 110)) {
+            toast.info(`Fill in the traveller for seat ${seat}: title, first name, last name and age.`);
+            const el = document.querySelector(`[data-testid="pax-${seat}-first"]`);
+            if (el && el.focus) el.focus();
+            return;
+          }
+          const seatInfo = busSeats.find((x) => x.name === seat) || {};
+          if (seatInfo.ladies && (p.title === "Mr" || p.title === "Master")) { toast.error(`Seat ${seat} is reserved for ladies.`); return; }
+        }
+        const email = (paxContact.email || user.email || "").trim();
+        if (!/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(email)) { toast.info("Enter the email the ticket goes to."); return; }
+        if (!/^(?:\+91|91|0)?[6-9]\d{9}$/.test((paxContact.phone || "").replace(/[\s\-()]/g, ""))) { toast.info("Enter a 10 digit mobile number for the ticket."); return; }
       }
     }
     setBooking(true);
     try {
       if (busRef && busState === "ready") {
-        // the price of these seats, checked again on the server from the company's seat layout and signed for the booking
-        const { data: q } = await http.post("/buses/live/quote", { ...busRef, item_id: item.id, seats: seatPick, boarding_id: boardId, dropping_id: dropId }, { timeout: 40000 });
-        const bpName = ((bus.boarding || []).find((p) => p.id === boardId) || {}).name || "";
-        const dpName = ((bus.dropping || []).find((p) => p.id === dropId) || {}).name || "";
-        const chosenBus = { ...item, price: q.total, price_token: q.price_token, seats: q.seats.map((x) => x.name), boarding: bpName, dropping: dpName };
-        const { data } = await http.post("/bookings", {
-          item: chosenBus,
-          traveller: { name: user.name, email: user.email, contact: user.contact || "", seats: q.seats.map((x) => x.name).join(", "), boarding: bpName, dropping: dpName },
-          amount_rupees: q.total,
-          service: "bus",
-        });
+        // the seats are held on the server (supplier step 8, GetTravelItinerary); their price comes from the live seat layout
+        const { data } = await http.post("/buses/book/hold", {
+          ...busRef, item_id: item.id, seats: seatPick, boarding_id: boardId, dropping_id: dropId,
+          passengers: seatPick.map((seat) => ({ seat, title: pax[seat].title, first_name: pax[seat].first_name.trim(), last_name: pax[seat].last_name.trim(), age: Number(pax[seat].age) })),
+          contact: { email: (paxContact.email || user.email || "").trim(), phone: paxContact.phone.trim() },
+        }, { timeout: 45000 });
         navigate(`/checkout/${data.booking_id}`);
         return;
       }
@@ -481,6 +493,33 @@ export default function Detail() {
                   )}
                 </div>
               ) : null}
+              {seatPick.length > 0 && (
+                <div className="bus-pax" data-testid="bus-pax">
+                  <h3>Traveller details</h3>
+                  <p className="bus-pax-note">Names as on a photo ID. One traveller per seat.</p>
+                  {seatPick.map((seat) => {
+                    const p = pax[seat] || {};
+                    const set = (k, v) => setPax((all) => ({ ...all, [seat]: { ...(all[seat] || {}), [k]: v } }));
+                    const ladies = (busSeats.find((x) => x.name === seat) || {}).ladies;
+                    return (
+                      <fieldset className="bus-pax-row" key={seat}>
+                        <legend>Seat {seat}{ladies ? " · ladies seat" : ""}</legend>
+                        <select value={p.title || ""} onChange={(e) => set("title", e.target.value)} aria-label={`Seat ${seat} title`} data-testid={`pax-${seat}-title`}>
+                          <option value="">Title</option>
+                          {(ladies ? ["Ms", "Mrs", "Miss"] : ["Mr", "Ms", "Mrs", "Miss", "Master"]).map((t) => <option key={t} value={t}>{t}</option>)}
+                        </select>
+                        <input value={p.first_name || ""} onChange={(e) => set("first_name", e.target.value)} placeholder="First name" aria-label={`Seat ${seat} first name`} autoComplete="given-name" data-testid={`pax-${seat}-first`}/>
+                        <input value={p.last_name || ""} onChange={(e) => set("last_name", e.target.value)} placeholder="Last name" aria-label={`Seat ${seat} last name`} autoComplete="family-name" data-testid={`pax-${seat}-last`}/>
+                        <input value={p.age || ""} onChange={(e) => set("age", e.target.value.replace(/\D/g, "").slice(0, 3))} placeholder="Age" inputMode="numeric" aria-label={`Seat ${seat} age`} data-testid={`pax-${seat}-age`}/>
+                      </fieldset>
+                    );
+                  })}
+                  <div className="bus-pax-contact">
+                    <label>Email for the ticket<input type="email" value={paxContact.email || (user && user.email) || ""} onChange={(e) => setPaxContact((c) => ({ ...c, email: e.target.value }))} autoComplete="email" data-testid="pax-email"/></label>
+                    <label>Mobile<input type="tel" value={paxContact.phone} onChange={(e) => setPaxContact((c) => ({ ...c, phone: e.target.value }))} placeholder="98XXXXXXXX" autoComplete="tel" data-testid="pax-phone"/></label>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

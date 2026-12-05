@@ -10,14 +10,105 @@ import { rideUrl } from "../lib/rides";
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 const LABEL = { color: "var(--muted)", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em" };
 
+// a bus ticket: passengers with seat + ticket number, boarding / dropping, and cancelling seats with the refund shown first
+function BusTicket({ booking, onChanged }) {
+  const bus = booking.bus || {};
+  const ticket = bus.ticket;
+  const people = bus.passengers || [];
+  const [pick, setPick] = useState([]);
+  const [quote, setQuote] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const active = people.filter((p) => p.status !== "cancelled");
+  const canCancel = !!ticket && ["confirmed", "paid", "confirmed_demo"].includes(booking.status) && active.length > 0;
+
+  const askQuote = async () => {
+    setBusy(true);
+    try {
+      const { data } = await http.get(`/buses/book/${booking.booking_id}/cancel-quote`);
+      setQuote(data);
+      setPick(data.seats.map((x) => x.seat));
+    } catch (e) {
+      const d = e && e.response && e.response.data && e.response.data.detail;
+      toast.error(typeof d === "string" ? d : "Could not check the cancellation right now.");
+    } finally { setBusy(false); }
+  };
+  const doCancel = async () => {
+    if (!pick.length) { toast.info("Choose the seats to cancel."); return; }
+    setBusy(true);
+    try {
+      const { data } = await http.post(`/buses/book/${booking.booking_id}/cancel`, { seats: pick });
+      toast.success(data.refund != null ? `Cancelled. Refund ${money(data.refund)} (demo: no real money moves).` : "Cancelled (demo).");
+      setQuote(null); setPick([]);
+      onChanged();
+    } catch (e) {
+      const d = e && e.response && e.response.data && e.response.data.detail;
+      toast.error(typeof d === "string" ? d : "Could not cancel right now.");
+    } finally { setBusy(false); }
+  };
+  const chosen = quote ? quote.seats.filter((x) => pick.includes(x.seat)) : [];
+  const refund = chosen.every((x) => x.refund != null) ? chosen.reduce((a, x) => a + x.refund, 0) : null;
+
+  return (
+    <div className="bus-ticket" data-testid="bus-ticket">
+      <h3>{ticket ? "Bus ticket" : "Seats held"}{ticket && ticket.pnr ? <> · PNR <code style={{fontFamily:MONO}}>{ticket.pnr}</code></> : null}</h3>
+      {!ticket && bus.hold_until ? <p style={{color:'var(--muted)',fontSize:13}}>Your seats are held until {new Date(bus.hold_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Complete the payment to get the ticket.</p> : null}
+      <table>
+        <thead><tr><th>Seat</th><th>Traveller</th><th>Ticket no.</th><th>Fare</th></tr></thead>
+        <tbody>
+          {people.map((p) => (
+            <tr key={p.seat} className={p.status === "cancelled" ? "is-cancelled" : ""} data-testid={`ticket-seat-${p.seat}`}>
+              <td>{p.seat}</td><td>{p.title} {p.first_name} {p.last_name}, {p.age}</td>
+              <td style={{fontFamily:MONO}}>{p.ticket_number || "-"}</td><td>{money(p.fare)}{p.status === "cancelled" ? " · cancelled" : ""}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="bus-ticket-points">
+        {bus.boarding && bus.boarding.name ? <div><small>Boarding</small><strong>{bus.boarding.time ? `${bus.boarding.time} · ` : ""}{bus.boarding.name}</strong>{bus.boarding.landmark ? <small>{bus.boarding.landmark}</small> : null}{bus.boarding.contact ? <small>Call {bus.boarding.contact}</small> : null}</div> : null}
+        {bus.dropping && bus.dropping.name ? <div><small>Dropping</small><strong>{bus.dropping.time ? `${bus.dropping.time} · ` : ""}{bus.dropping.name}</strong>{bus.dropping.landmark ? <small>{bus.dropping.landmark}</small> : null}</div> : null}
+      </div>
+      {(bus.cancellation || []).length ? (
+        <div style={{fontSize:12,color:'var(--muted)'}}>Cancellation: {bus.cancellation.join(" · ")}</div>
+      ) : null}
+      {(bus.cancellations || []).map((c) => (
+        <div key={c.cancellation_id} style={{fontSize:13,marginTop:8}} data-testid="ticket-cancellation">
+          Cancelled seats {c.seats.join(", ")} · cancellation no. <code style={{fontFamily:MONO}}>{c.cancellation_id}</code>{c.refund != null ? ` · refund ${money(c.refund)}` : ""}{c.demo ? " (demo)" : ""}
+        </div>
+      ))}
+      {canCancel && (
+        <div className="bus-cancel no-print">
+          {!quote ? (
+            <button className="btn-ghost" onClick={askQuote} disabled={busy} data-testid="bus-cancel-start">Cancel seats</button>
+          ) : (
+            <>
+              <div className="bus-cancel-quote">{Math.round(quote.hours_left)} hours before departure.</div>
+              {quote.seats.map((x) => (
+                <label key={x.seat}>
+                  <input type="checkbox" checked={pick.includes(x.seat)} onChange={(e) => setPick((cur) => e.target.checked ? [...cur, x.seat] : cur.filter((s) => s !== x.seat))} data-testid={`bus-cancel-${x.seat}`}/>
+                  Seat {x.seat} ({x.name}){x.refund != null ? `: ${x.pct}% deducted, refund ${money(x.refund)}` : ": refund not known"}
+                </label>
+              ))}
+              <div className="bus-cancel-quote" data-testid="bus-cancel-refund">{refund != null ? `Refund ${money(refund)}` : "The operator's rules are not known, so the refund can't be worked out here."}</div>
+              <button className="btn-primary" onClick={doCancel} disabled={busy || !pick.length} data-testid="bus-cancel-confirm">Cancel {pick.length || ""} seat{pick.length === 1 ? "" : "s"}</button>
+              <button className="btn-ghost" onClick={() => setQuote(null)} disabled={busy} style={{marginLeft:8}}>Keep my ticket</button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function BookingConfirm() {
   const { bookingId } = useParams();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
+  const load = () => http.get(`/bookings/${bookingId}`).then(({ data }) => setBooking(data)).catch(() => {}).finally(() => setLoading(false));
   useEffect(() => {
-    http.get(`/bookings/${bookingId}`).then(({ data }) => setBooking(data)).catch(() => {}).finally(() => setLoading(false));
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookingId]);
 
   // the chat remembers the stay that was booked ("a cab to my hotel")
@@ -31,6 +122,7 @@ export default function BookingConfirm() {
   if (!booking) return <div className="empty-state" style={{maxWidth:600,margin:'80px auto'}}>Booking not found.</div>;
 
   const confirmed = booking.status === "confirmed" || booking.status === "paid" || booking.status === "confirmed_demo";
+  const cancelled = booking.status === "cancelled";
   const item = booking.item || {};
   const isDemo = booking.status === "confirmed_demo" || item.mode === "DEMO";
   const roomName = item.room_name || "";
@@ -57,7 +149,7 @@ export default function BookingConfirm() {
         <div style={{width:72,height:72,margin:'0 auto 20px',borderRadius:'50%',background:confirmed?'rgba(232,130,12,0.15)':'rgba(245,158,11,0.15)',display:'grid',placeItems:'center',color:confirmed?'var(--teal)':'var(--gold)'}}>
           {confirmed ? <CheckCircle2 size={36}/> : <Clock3 size={36}/>}
         </div>
-        <h1 style={{fontFamily:'Jost, sans-serif',fontSize:36,margin:'0 0 8px'}} data-testid="confirm-heading">{confirmed ? (isDemo ? "Demo booking confirmed!" : "Booking confirmed!") : "Payment pending"}</h1>
+        <h1 style={{fontFamily:'Jost, sans-serif',fontSize:36,margin:'0 0 8px'}} data-testid="confirm-heading">{cancelled ? "Booking cancelled" : confirmed ? (isDemo ? "Demo booking confirmed!" : "Booking confirmed!") : "Payment pending"}</h1>
         <p style={{color:'var(--muted)',marginBottom:28}}>Reference <code style={{color:'var(--teal)',fontFamily:MONO}}>{booking.booking_id}</code>{isDemo && <span className="badge-demo" style={{marginLeft:8}} data-testid="confirm-demo-badge">DEMO</span>}</p>
 
         {isDemo && (
@@ -77,6 +169,8 @@ export default function BookingConfirm() {
           </div>
         ) : null}
 
+        {booking.bus ? <BusTicket booking={booking} onChanged={load}/> : null}
+
         <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16,textAlign:'left',marginBottom:28}} className="voucher-grid">
           <div><div style={LABEL}>Service</div><strong style={{textTransform:'capitalize'}}>{booking.service}</strong></div>
           <div><div style={LABEL}>{confirmed && !isDemo ? "Total paid" : "Total"}</div><strong>{money(booking.amount_rupees)}</strong></div>
@@ -88,7 +182,7 @@ export default function BookingConfirm() {
         </div>
 
         <div className="no-print" style={{display:'flex',gap:12,justifyContent:'center',flexWrap:'wrap'}}>
-          {!confirmed && <button className="btn-primary" onClick={() => navigate(`/checkout/${booking.booking_id}`)} data-testid="complete-payment-btn">Complete payment</button>}
+          {!confirmed && !cancelled && <button className="btn-primary" onClick={() => navigate(`/checkout/${booking.booking_id}`)} data-testid="complete-payment-btn">Complete payment</button>}
           <button className={confirmed ? "btn-primary" : "btn-ghost"} onClick={() => window.print()} data-testid="print-btn"><Download size={14}/> Print voucher</button>
           <button className="btn-ghost" onClick={copyId} data-testid="share-btn"><Copy size={14}/> Copy booking ID</button>
           {confirmed && isHotel && hotelPlace && (

@@ -1003,3 +1003,22 @@ a { color: inherit; text-decoration: none; }
 .bus-points select { padding: 10px; border-radius: 10px; border: 1px solid rgba(128, 128, 128, .35); background: var(--surface-2, transparent); color: var(--text); font-size: 14px; }
 .bus-rules { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.7; }
 .trip-tags { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.bus-pax { margin-top: 18px; }
+.bus-pax h3 { margin-bottom: 4px; }
+.bus-pax-note { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+.bus-pax-row { display: grid; grid-template-columns: 90px 1fr 1fr 70px; gap: 8px; border: 1px solid rgba(128,128,128,.25); border-radius: 12px; padding: 10px; margin: 0 0 10px; }
+.bus-pax-row legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.bus-pax-row select, .bus-pax-row input, .bus-pax-contact input { padding: 9px 10px; border-radius: 10px; border: 1px solid rgba(128,128,128,.35); background: transparent; color: var(--text); font-size: 14px; min-width: 0; }
+.bus-pax-contact { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.bus-pax-contact label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+@media (max-width: 560px) { .bus-pax-row { grid-template-columns: 1fr 1fr; } }
+.bus-ticket { text-align: left; margin: 0 0 24px; border: 1px dashed var(--line-strong); border-radius: 14px; padding: 16px; }
+.bus-ticket h3 { margin: 0 0 10px; font-family: 'Jost', sans-serif; }
+.bus-ticket table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.bus-ticket th, .bus-ticket td { text-align: left; padding: 6px 4px; border-bottom: 1px solid rgba(128,128,128,.2); }
+.bus-ticket .is-cancelled td { color: var(--muted); text-decoration: line-through; }
+.bus-ticket-points { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; font-size: 13px; }
+.bus-ticket-points small { color: var(--muted); display: block; }
+.bus-cancel { margin-top: 12px; }
+.bus-cancel label { display: inline-flex; gap: 6px; align-items: center; margin: 0 12px 6px 0; font-size: 13px; }
+.bus-cancel-quote { font-size: 13px; margin: 8px 0; }

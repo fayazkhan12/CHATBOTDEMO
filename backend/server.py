@@ -1763,6 +1763,7 @@ async def verify_booking(body: VerifyIn):
             "confirmed_at": datetime.now(timezone.utc).isoformat(),
         }},
     )
+    await _after_payment(body.booking_id)
     return {"status": "confirmed", "booking_id": body.booking_id}
 
 
@@ -1785,6 +1786,7 @@ async def demo_confirm(body: Dict[str, str], user=Depends(optional_user)):
         {"booking_id": booking_id},
         {"$set": {"status": "confirmed_demo", "confirmed_at": datetime.now(timezone.utc).isoformat()}},
     )
+    await _after_payment(booking_id)
     return {"status": "confirmed_demo", "booking_id": booking_id}
 
 
@@ -1823,6 +1825,9 @@ async def payments_webhook(request: Request):
     name = event.get("event")
     if name == "payment.captured" and order_id:
         await db.bookings.update_one({"razorpay_order_id": order_id}, {"$set": {"status": "paid", "captured_at": datetime.now(timezone.utc).isoformat()}})
+        paid = await db.bookings.find_one({"razorpay_order_id": order_id}, {"_id": 0, "booking_id": 1})
+        if paid:
+            await _after_payment(paid["booking_id"])
         await db.rides.update_one({"payment.order_id": order_id}, {"$set": {"payment.status": "paid", "payment.paid_at": datetime.now(timezone.utc).isoformat()}})
     elif name == "payment.failed" and order_id:
         await db.bookings.update_one({"razorpay_order_id": order_id, "status": {"$nin": ["paid", "confirmed"]}}, {"$set": {"status": "payment_failed"}})
@@ -2987,6 +2992,44 @@ try:  # live buses (search, seats, boarding points, cancellation, amenities); an
 except Exception:
     logger.exception("live buses are switched off")
     _bus_live = None
+
+
+async def _cached_item(item_id: str) -> Optional[Dict[str, Any]]:
+    hit = _MEM_ITEMS.get(str(item_id))
+    if hit and hit[0] > time.time():
+        return hit[1]
+    try:
+        return await db.search_items.find_one({"id": str(item_id)}, {"_id": 0})
+    except Exception:
+        return None
+
+
+_bus_book = None
+try:  # bus booking: seat hold -> payment -> ticket -> cancel (a demo in the supplier's shape, see bus_book.py)
+    try:
+        import bus_book as _bus_book
+    except ImportError:
+        from backend import bus_book as _bus_book
+    _bus_book.setup(
+        get_db=lambda: db, current_user=current_user, sign=_price_token, get_item=_cached_item,
+        razorpay_order=_razorpay_order,
+        use_razorpay=lambda demo: razorpay_client is not None and (not demo or RAZORPAY_KEY_ID.startswith("rzp_test_")),
+        rate_limit=_rate_limit, client_ip=_client_ip, safe_item=_safe_item, razorpay_key=lambda: RAZORPAY_KEY_ID,
+    )
+    app.include_router(_bus_book.router)
+except Exception:
+    logger.exception("bus booking is switched off")
+    _bus_book = None
+
+
+async def _after_payment(booking_id: str) -> None:
+    """A paid (or demo-confirmed) booking: a bus booking gets its ticket now (bus_book.after_payment)."""
+    if _bus_book is None:
+        return
+    try:
+        await _bus_book.after_payment(booking_id)
+    except Exception:
+        logger.exception("bus ticket after payment failed (%s)", booking_id)
 try:  # live hotel photos, rooms and prices (patch_live); an optional feature must never stop the API from starting
     try:
         import hotel_live as _hotel_live

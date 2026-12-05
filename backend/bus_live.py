@@ -127,7 +127,8 @@ def _num(v: Any) -> Optional[float]:
             except ValueError:
                 return None
     if isinstance(v, dict):
-        return _num(_get(v, "publishedPrice", "PublishedPrice", "offeredPrice", "totalFare", "total", "fare", "amount", "value", "price"))
+        return _num(_get(v, "customerFare", "grossFare", "publishedPrice", "PublishedPrice", "offeredPrice", "seatFare", "fare", "total",
+                         "totalFare", "amount", "value", "price"))
     if isinstance(v, list):
         nums = [n for n in (_num(x) for x in v) if n and n > 0]
         return min(nums) if nums else None
@@ -486,7 +487,8 @@ def _hhmm(t: Any) -> str:
     return m.group(1) if m else _text(t, 30)
 
 
-def _points(body: Any, *names: str) -> List[Dict[str, Any]]:
+def _points(body: Any, *names: str, id_keys: Tuple[str, ...] = ()) -> List[Dict[str, Any]]:
+    """id_keys first: a boarding point's id is its buid, a dropping point's its duid (the other one is 0 or null there)."""
     v = _deep(body, *names, depth=5)
     if not isinstance(v, list):
         return []
@@ -494,7 +496,7 @@ def _points(body: Any, *names: str) -> List[Dict[str, Any]]:
     for p in v[:60]:
         if not isinstance(p, dict):
             continue
-        pid = _text(_get(p, "buid", "duid", "bpId", "dpId", "id", "pointId", "boardingPointId", "droppingPointId", "cityPointIndex",
+        pid = next((_text(p.get(k), 40) for k in id_keys if _text(p.get(k), 40) not in ("", "0")), "") or _text(_get(p, "bpId", "dpId", "id", "pointId", "boardingPointId", "droppingPointId", "cityPointIndex",
                          "bpIdentifier", "dpIdentifier", "locationId"), 40)
         name = _text(_get(p, "name", "bpName", "dpName", "pointName", "location", "locationName", "cityPointName", "landmark"), 80)
         if not pid or not name:
@@ -502,8 +504,9 @@ def _points(body: Any, *names: str) -> List[Dict[str, Any]]:
         t = _get(p, "time", "bpTime", "dpTime", "pointTime", "cityPointTime", "prime", "departureTime", "arrivalTime")
         out.append({k: v for k, v in {
             "id": pid, "name": name, "time": _hhmm(t) if not isinstance(t, (int, float)) else str(int(t)),
-            "address": _text(_get(p, "address", "landMark", "landmark", "cityPointAddress", "locationAddress"), 120),
-            "phone": None,
+            "address": _text(_get(p, "address", "cityPointAddress", "locationAddress"), 120),
+            "landmark": _text(_get(p, "landMark", "landmark"), 120),
+            "contact": _text(_get(p, "contactNumber", "phone", "contact"), 40),
         }.items() if v})
     return out
 
@@ -547,6 +550,44 @@ def _policy(body: Any) -> List[str]:
     return []
 
 
+def _hours_window(label: str) -> Optional[Tuple[float, Optional[float]]]:
+    """'Within 12 Hrs' -> (0, 12); 'Between 12 to 24 Hrs' -> (12, 24); 'Before 24 Hrs' / 'More than 24 Hrs' -> (24, None)."""
+    t = label.lower()
+    nums = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", t)]
+    if not nums:
+        return None
+    if re.search(r"between|from", t) and len(nums) >= 2:
+        return (min(nums[:2]), max(nums[:2]))
+    if re.search(r"within|less\s*than|under|upto|up\s*to", t):
+        return (0.0, nums[0])
+    if re.search(r"before|more\s*than|above|after|over", t):
+        return (nums[0], None)
+    return None
+
+
+def policy_rules(body: Any) -> List[Dict[str, Any]]:
+    """The cancellation rules as numbers: [{label, from_h, to_h, pct, charge}] (hours before departure; to_h None = no limit).
+    From the company's {cancellationTime, deductionPercentage, cancellationCharges}, or {fromHours, toHours, percentage}."""
+    out: List[Dict[str, Any]] = []
+    for lst in _lists(body, 5):
+        for r in lst[:12]:
+            label = _text(_get(r, "cancellationTime", "timeSlot", "window"), 60)
+            pct = _num(_get(r, "deductionPercentage", "deductionPercent", "percentageCharge", "percentage", "chargePercentage"))
+            charge = _num(_get(r, "cancellationCharges", "cancellationCharge", "charges", "chargeAmount"))
+            win = _hours_window(label) if label else None
+            if not win:
+                frm, to = _num(_get(r, "fromHours", "minHours", "startHours")), _num(_get(r, "toHours", "maxHours", "endHours"))
+                if frm is not None or to is not None:
+                    win = (frm or 0.0, to)
+                    label = label or (f"{int(frm or 0)} to {int(to)} hours before departure" if to else f"More than {int(frm or 0)} hours before departure")
+            if win and pct is not None and 0 <= pct <= 100:
+                out.append({"label": label, "from_h": win[0], "to_h": win[1], "pct": pct,
+                            "charge": round(charge, 2) if charge is not None else None})
+        if out:
+            break
+    return sorted(out, key=lambda x: x["from_h"])
+
+
 def _amenities(body: Any) -> List[str]:
     out: List[str] = []
     for k in ("amenities", "amenityList", "busAmenities", "facilities", "features"):
@@ -587,13 +628,16 @@ async def fetch_detail(tui: str, sid: str, day: str, provider: str) -> Dict[str,
         warnings.append("seat layout unavailable")
     else:
         seats = [x for x in (clean_seat(s) for s in _seat_list(layout)[:80]) if x]
-        boarding = _points(layout, "pickPoints", "boardingPoints", "boardingPoint", "bpDetails", "boardingTimes", "boarding", "bpList")
-        dropping = _points(layout, "dropPoints", "droppingPoints", "droppingPoint", "dpDetails", "droppingTimes", "dropping", "dpList")
+        boarding = _points(layout, "pickPoints", "boardingPoints", "boardingPoint", "bpDetails", "boardingTimes", "boarding", "bpList",
+                           id_keys=("buid", "BUID", "bpId"))
+        dropping = _points(layout, "dropPoints", "droppingPoints", "droppingPoint", "dpDetails", "droppingTimes", "dropping", "dpList",
+                           id_keys=("duid", "DUID", "dpId"))
     data = {
         "seats": seats,
         "has_upper": any(s.get("upper") for s in seats),
         "boarding": boarding, "dropping": dropping,
         "cancellation": [] if isinstance(policy, Exception) else _policy(policy),
+        "cancellation_rules": [] if isinstance(policy, Exception) else policy_rules(policy),
         "amenities": [] if isinstance(amen, Exception) else _amenities(amen),
         "warnings": warnings + (["cancellation unavailable"] if isinstance(policy, Exception) else [])
                     + (["amenities unavailable"] if isinstance(amen, Exception) else []),

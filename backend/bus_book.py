@@ -1,0 +1,334 @@
+"""Bus booking: seat hold -> payment -> ticket -> cancel. A DEMO for now, built in the shape of the supplier's own flow.
+
+The supplier (AKBAR / Benzy bus connect) flow, from its payload samples (Bus_API_Payloads_1.zip):
+   8. GetTravelItinerary  passengers + contact + BUID/DUID + seat + NetFare/GrossFare   -> transactionID  (the seats are held)
+   9. startpay            TransactionID, NetAmount, DepositPayment (the agent's wallet)   -> crspnr, bookStatus
+  10. getbusitinerary     TransactionID, FyearID                                          -> the ticket: ticketNumber per passenger, PNR
+  11. GetCancelBooking    TransactionID, the seats (PaxID, SeatName, TicketNumber)         -> cancellationID
+The company's own API (api-dev.destinoway.com/api/v1/bus) has only step 8 so far (/travel-itinerary, which needs the customer's
+company login) and nothing for 9-11. So, until REAL_BUS_BOOKINGS is on and those endpoints exist, this module does every step
+itself: the seats, fares, boarding/dropping points and cancellation rules are LIVE (bus_live.py), the hold, the ticket and the
+cancellation are DEMO. No supplier booking is made, no ticket is issued, no wallet is charged.
+
+Each step saves the request it WOULD send, in the supplier's own field names (booking.bus.requests), so wiring the real calls is a
+matter of sending them to the company's endpoints once they exist.
+
+Money order, when it goes live: the customer pays the company (Razorpay) -> the payment is verified -> only then startpay. Never
+startpay before the payment is verified: startpay takes the money from the company's wallet.
+"""
+from __future__ import annotations
+
+import logging
+import random
+import re
+import string
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+
+try:
+    import bus_live
+except ImportError:  # started from the repo root
+    from backend import bus_live
+
+log = logging.getLogger("destinoway.busbook")
+router = APIRouter(prefix="/api")
+
+REAL_BUS_BOOKINGS = False          # see the module text: switch on only together with the company's booking endpoints
+HOLD_MINUTES = 10                  # how long held seats wait for the payment
+IST = timezone(timedelta(hours=5, minutes=30))
+TITLES = ("Mr", "Ms", "Mrs", "Miss", "Master")
+MALE_TITLES = ("Mr", "Master")
+
+_deps: Dict[str, Any] = {}
+
+
+def setup(*, get_db: Callable[[], Any], current_user: Callable, sign: Callable[[str, float], str], get_item: Callable,
+          razorpay_order: Callable, use_razorpay: Callable[[bool], bool], rate_limit: Callable, client_ip: Callable,
+          safe_item: Callable[[Dict[str, Any]], Dict[str, Any]], razorpay_key: Callable[[], str]) -> None:
+    _deps.update(get_db=get_db, sign=sign, get_item=get_item, razorpay_order=razorpay_order, use_razorpay=use_razorpay,
+                 rate_limit=rate_limit, client_ip=client_ip, safe_item=safe_item, razorpay_key=razorpay_key)
+    _deps["current_user"] = current_user
+
+
+async def _user(request: Request) -> Dict[str, Any]:
+    return await _deps["current_user"](request)
+
+
+def _db():
+    return _deps["get_db"]()
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _digits(n: int) -> str:
+    return str(random.SystemRandom().randint(10 ** (n - 1), 10 ** n - 1))
+
+
+def _ticket_no() -> str:
+    rnd = random.SystemRandom()
+    return "".join(rnd.choice(string.ascii_uppercase + string.digits) for _ in range(8))
+
+
+# ------------------------------------------------------------------------------------------------ the hold (supplier step 8)
+class PassengerIn(BaseModel):
+    seat: str = Field(..., max_length=12)
+    title: str = Field(..., max_length=8)
+    first_name: str = Field(..., max_length=40)
+    last_name: str = Field(..., max_length=40)
+    age: int = Field(..., ge=1, le=110)
+
+
+class ContactIn(BaseModel):
+    email: str = Field(..., max_length=120)
+    phone: str = Field(..., max_length=20)
+
+
+class HoldIn(bus_live.BusRef):
+    item_id: str = Field(..., max_length=40)
+    seats: List[str] = Field(..., min_length=1, max_length=bus_live.MAX_SEATS)
+    boarding_id: str = Field("", max_length=40)
+    dropping_id: str = Field("", max_length=40)
+    passengers: List[PassengerIn] = Field(..., min_length=1, max_length=bus_live.MAX_SEATS)
+    contact: ContactIn
+
+
+_NAME = re.compile(r"^[A-Za-z][A-Za-z .'\-]{0,39}$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$")
+
+
+def _phone(raw: str) -> Optional[str]:
+    m = re.match(r"^(?:\+91|0091|91|0)?([6-9]\d{9})$", re.sub(r"[\s\-()]", "", raw or ""))
+    return m.group(1) if m and len(set(m.group(1))) > 1 else None
+
+
+def _check_people(body: HoldIn) -> Dict[str, str]:
+    seats = [s.strip() for s in body.seats]
+    if len(set(seats)) != len(seats):
+        raise HTTPException(status_code=400, detail="The same seat is chosen twice.")
+    by_seat: Dict[str, PassengerIn] = {}
+    for p in body.passengers:
+        if p.seat not in seats or p.seat in by_seat:
+            raise HTTPException(status_code=400, detail="Every chosen seat needs exactly one traveller.")
+        if p.title not in TITLES:
+            raise HTTPException(status_code=422, detail=f"Seat {p.seat}: choose Mr, Ms, Mrs, Miss or Master.")
+        for part, label in ((p.first_name, "first name"), (p.last_name, "last name")):
+            if not _NAME.match(part.strip()) or sum(ch.isalpha() for ch in part) < (2 if label == "first name" else 1):
+                raise HTTPException(status_code=422, detail=f"Seat {p.seat}: please enter a valid {label}, as on the ID.")
+        by_seat[p.seat] = p
+    if len(by_seat) != len(seats):
+        raise HTTPException(status_code=400, detail="Every chosen seat needs exactly one traveller.")
+    email = body.contact.email.strip()
+    if len(email) > 120 or ".." in email or not _EMAIL.match(email):
+        raise HTTPException(status_code=422, detail="Please enter a valid email address.")
+    phone = _phone(body.contact.phone)
+    if not phone:
+        raise HTTPException(status_code=422, detail="Please enter a valid 10 digit Indian mobile number.")
+    return {"email": email, "phone": phone}
+
+
+def _point(points: List[Dict[str, Any]], pid: str) -> Dict[str, Any]:
+    return next((p for p in points if p["id"] == pid), {})
+
+
+def itinerary_request(*, tui: str, service_id: str, provider: str, origin: str, destination: str, bus_type: str,
+                      boarding: Dict[str, Any], dropping: Dict[str, Any], passengers: List[Dict[str, Any]],
+                      contact: Dict[str, str], total: float) -> Dict[str, Any]:
+    """Supplier step 8 (GetTravelItinerary), field for field. ClientId and keys are added by the company backend, never here.
+    NetFare: the company passes only the customer's fare (customerFare) through, so both fares are that until it sends netFare."""
+    return {
+        "TUI": tui, "NumberOfPassengers": len(passengers), "IsTrvavelerSave": False,
+        "NetFare": total, "GrossFare": total, "FareChangeAcceptor": False, "PassengerType": "A", "SearchType": "O",
+        "Passengers": [{"PassengerID": i, "Title": p["title"], "FirstName": p["first_name"], "LastName": p["last_name"], "Age": str(p["age"])}
+                       for i, p in enumerate(passengers, 1)],
+        "ContactDetails": {"EmailID": contact["email"], "PhoneNo": contact["phone"], "CountryCode": "+91"},
+        "travelItinerary": {"bUSTrvItiOnwardReq": [{
+            "ProviderCode": provider, "RowNumber": "0",
+            "busTrvItiBusDetails": {
+                "BUID": boarding.get("id"), "DUID": dropping.get("id"), "ServiceID": service_id,
+                "SourceName": origin, "DestinationName": destination,
+                "BoardingPointName": boarding.get("name"), "DroppingPointName": dropping.get("name"), "BPName": boarding.get("name"),
+                "BusTypeDet": bus_type, "SeatName": ",".join(p["seat"] for p in passengers), "AllowPartialCancellation": True,
+            },
+        }]},
+    }
+
+
+@router.post("/buses/book/hold")
+async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
+    bus_live._check(body)
+    _deps["rate_limit"](f"bus-hold:{_deps['client_ip'](request)}", 10, 60)
+    if body.item_id != bus_live.item_id_for(body.tui, body.bus_service_id):
+        raise HTTPException(status_code=400, detail="This bus does not match the search. Please search again.")
+    contact = _check_people(body)
+    item = await _deps["get_item"](body.item_id)
+    if not item:
+        raise HTTPException(status_code=410, detail="This bus search has expired. Please search again.")
+    try:
+        data = await bus_live.fetch_detail(body.tui, body.bus_service_id, body.journey_date, body.provider_code)
+    except bus_live.BusError as exc:
+        gone = exc.status in (404, 410)
+        raise HTTPException(status_code=410 if gone else 502, detail="This bus search has expired. Please search again." if gone
+                            else "Seats could not be checked right now. Please try again.")
+    seat_map = {s["name"]: s for s in data["seats"]}
+    people: List[Dict[str, Any]] = []
+    for p in body.passengers:
+        s = seat_map.get(p.seat)
+        if not s or not s.get("available") or not s.get("fare"):
+            raise HTTPException(status_code=409, detail=f"Seat {p.seat} is no longer available. Please choose another seat.")
+        if s.get("ladies") and p.title in MALE_TITLES:
+            raise HTTPException(status_code=422, detail=f"Seat {p.seat} is reserved for ladies. Please choose another seat for {p.first_name}.")
+        people.append({"seat": p.seat, "fare": s["fare"], "title": p.title, "first_name": " ".join(p.first_name.split()),
+                       "last_name": " ".join(p.last_name.split()), "age": p.age,
+                       "gender": "Male" if p.title in MALE_TITLES else "Female", "status": "booked"})
+    boarding, dropping = _point(data["boarding"], body.boarding_id), _point(data["dropping"], body.dropping_id)
+    if data["boarding"] and not boarding:
+        raise HTTPException(status_code=400, detail="Choose a boarding point.")
+    if data["dropping"] and not dropping:
+        raise HTTPException(status_code=400, detail="Choose a dropping point.")
+    total = round(sum(p["fare"] for p in people), 2)
+
+    safe = _deps["safe_item"](item) or {"id": body.item_id}
+    safe.update(price=total, price_token=_deps["sign"](body.item_id, total), mode="DEMO", guests=len(people),
+                seats=", ".join(p["seat"] for p in people), boarding=boarding.get("name", ""), dropping=dropping.get("name", ""))
+    request_8 = itinerary_request(tui=body.tui, service_id=body.bus_service_id, provider=body.provider_code,
+                                  origin=str(item.get("origin") or ""), destination=str(item.get("destination") or ""),
+                                  bus_type=str(item.get("brand") or ""), boarding=boarding, dropping=dropping,
+                                  passengers=people, contact=contact, total=total)
+    lead = people[0]
+    booking_id = f"DW{uuid.uuid4().hex[:10].upper()}"
+    use_rzp = _deps["use_razorpay"](True)
+    order = await _deps["razorpay_order"](booking_id, total, "bus") if use_rzp else None
+    now = _now()
+    doc = {
+        "booking_id": booking_id, "user_id": user["user_id"], "service": "bus", "item": safe,
+        "traveller": {"name": f"{lead['first_name']} {lead['last_name']}", "email": contact["email"], "phone": contact["phone"]},
+        "amount_rupees": total, "currency": "INR", "status": "pending_payment", "created_at": now.isoformat(),
+        "bus": {
+            "demo": not REAL_BUS_BOOKINGS, "status": "held",
+            "tui": body.tui, "service_id": body.bus_service_id, "provider": body.provider_code, "journey_date": body.journey_date,
+            "transaction_id": _digits(9),                      # step 8 answers a transactionID; the demo makes one up
+            "hold_until": (now + timedelta(minutes=HOLD_MINUTES)).isoformat(),
+            "passengers": people, "contact": contact,
+            "boarding": boarding, "dropping": dropping,
+            "cancellation": data.get("cancellation") or [], "rules": data.get("cancellation_rules") or [],
+            "requests": {"GetTravelItinerary": request_8},
+        },
+    }
+    if order:
+        doc["razorpay_order_id"] = order["id"]
+    await _db().bookings.insert_one(dict(doc))
+    return {"booking_id": booking_id, "amount_rupees": total, "razorpay_order_id": order["id"] if order else None,
+            "razorpay_key_id": _deps["razorpay_key"]() if order else None, "mode": "DEMO",
+            "payment": "test" if order else "none", "hold_until": doc["bus"]["hold_until"]}
+
+
+# ------------------------------------------------------------------------------------------------ the ticket (supplier steps 9-10)
+async def after_payment(booking_id: str) -> None:
+    """Called once a bus booking is paid (verified Razorpay payment) or demo-confirmed: issue the ticket.
+    Real: startpay {TransactionID, NetAmount, DepositPayment} then getbusitinerary {TransactionID, FyearID}. Demo: made up here."""
+    db = _db()
+    booking = await db.bookings.find_one({"booking_id": booking_id}, {"_id": 0})
+    bus = (booking or {}).get("bus")
+    if not bus or bus.get("ticket"):
+        return
+    pnr = "DEMO" + _ticket_no()
+    people = [{**p, "pax_id": int(_digits(5)), "ticket_number": _ticket_no()} for p in bus.get("passengers", [])]
+    ticket = {"pnr": pnr, "status": "BO0", "status_text": "Booked", "issued_at": _now().isoformat(), "demo": True}
+    requests = dict(bus.get("requests") or {})
+    requests["startpay"] = {"TransactionID": int(bus["transaction_id"]), "NetAmount": booking["amount_rupees"], "PaymentAmount": 0,
+                            "OnlinePayment": False, "DepositPayment": True, "TUI": bus["tui"], "Hold": False}
+    requests["getbusitinerary"] = {"TransactionID": bus["transaction_id"]}
+    await db.bookings.update_one({"booking_id": booking_id}, {"$set": {
+        "bus.ticket": ticket, "bus.passengers": people, "bus.status": "ticketed", "bus.requests": requests}})
+
+
+# ------------------------------------------------------------------------------------------------ cancel (supplier step 11)
+_DONE = ("confirmed", "paid", "confirmed_demo")
+
+
+def _departure(booking: Dict[str, Any]) -> Optional[datetime]:
+    dep = str((booking.get("item") or {}).get("departure") or "")
+    try:
+        return datetime.fromisoformat(dep[:19]).replace(tzinfo=IST)     # the company's times are India time, without a zone
+    except ValueError:
+        return None
+
+
+def refund_for(fare: float, hours_left: float, rules: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The deduction for one seat, from the operator's rules (hours before departure)."""
+    rule = next((r for r in rules if hours_left >= r["from_h"] and (r["to_h"] is None or hours_left < r["to_h"])), None)
+    if not rule:
+        return {"rule": "", "pct": None, "charge": None, "refund": None}
+    charge = round(fare * rule["pct"] / 100, 2)
+    return {"rule": rule["label"], "pct": rule["pct"], "charge": charge, "refund": round(fare - charge, 2)}
+
+
+async def _owned(booking_id: str, user: Dict[str, Any]) -> Dict[str, Any]:
+    booking = await _db().bookings.find_one({"booking_id": str(booking_id)[:40], "user_id": user["user_id"]}, {"_id": 0})
+    if not booking or not booking.get("bus"):
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return booking
+
+
+def _quote(booking: Dict[str, Any], seats: Optional[List[str]] = None) -> Dict[str, Any]:
+    bus = booking["bus"]
+    if booking.get("status") not in _DONE or not bus.get("ticket"):
+        raise HTTPException(status_code=409, detail="Only a booked ticket can be cancelled.")
+    dep = _departure(booking)
+    if not dep:
+        raise HTTPException(status_code=409, detail="The departure time of this bus is not known, so it cannot be cancelled here.")
+    hours_left = (dep - _now()).total_seconds() / 3600
+    if hours_left <= 0:
+        raise HTTPException(status_code=409, detail="This bus has already left, so the ticket cannot be cancelled.")
+    active = [p for p in bus["passengers"] if p.get("status") != "cancelled"]
+    if seats is not None:
+        unknown = [s for s in seats if s not in {p["seat"] for p in active}]
+        if unknown or not seats:
+            raise HTTPException(status_code=400, detail="Choose the booked seats to cancel.")
+        active = [p for p in active if p["seat"] in seats]
+    rows = [{"seat": p["seat"], "name": f"{p['first_name']} {p['last_name']}", "fare": p["fare"],
+             **refund_for(p["fare"], hours_left, bus.get("rules") or [])} for p in active]
+    known = all(r["refund"] is not None for r in rows)
+    return {"hours_left": round(hours_left, 1), "seats": rows, "rules_known": known,
+            "refund": round(sum(r["refund"] for r in rows), 2) if known else None,
+            "charge": round(sum(r["charge"] for r in rows), 2) if known else None}
+
+
+class CancelIn(BaseModel):
+    seats: List[str] = Field(..., min_length=1, max_length=bus_live.MAX_SEATS)
+
+
+@router.get("/buses/book/{booking_id}/cancel-quote")
+async def cancel_quote(booking_id: str, user=Depends(_user)):
+    return _quote(await _owned(booking_id, user))
+
+
+@router.post("/buses/book/{booking_id}/cancel")
+async def cancel_seats(booking_id: str, body: CancelIn, request: Request, user=Depends(_user)):
+    _deps["rate_limit"](f"bus-cancel:{_deps['client_ip'](request)}", 10, 60)
+    booking = await _owned(booking_id, user)
+    seats = list(dict.fromkeys(s.strip() for s in body.seats))
+    q = _quote(booking, seats)
+    bus = booking["bus"]
+    cancellation = {
+        "cancellation_id": _digits(9), "seats": seats, "refund": q["refund"], "charge": q["charge"],
+        "at": _now().isoformat(), "demo": True,
+        # supplier step 11, as it would be sent (GetCancelBooking)
+        "request": {"TransactionID": int(bus["transaction_id"]), "AutoCancellation": True, "CancellationReqPassengers": [
+            {"PaxID": p.get("pax_id"), "SeatName": p["seat"], "ToCancel": True, "TicketNumber": p.get("ticket_number")}
+            for p in bus["passengers"] if p["seat"] in seats]},
+    }
+    people = [{**p, "status": "cancelled"} if p["seat"] in seats else p for p in bus["passengers"]]
+    all_gone = all(p.get("status") == "cancelled" for p in people)
+    changes: Dict[str, Any] = {"bus.passengers": people, "bus.cancellations": (bus.get("cancellations") or []) + [cancellation]}
+    if all_gone:
+        changes.update({"status": "cancelled", "bus.status": "cancelled", "cancelled_at": cancellation["at"]})
+    await _db().bookings.update_one({"booking_id": booking["booking_id"]}, {"$set": changes})
+    return {"cancellation_id": cancellation["cancellation_id"], "seats": seats, "refund": q["refund"], "charge": q["charge"],
+            "status": "cancelled" if all_gone else booking.get("status"), "demo": True}
