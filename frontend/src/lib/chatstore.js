@@ -165,6 +165,9 @@ function hotelFilters(intent) {
   return out;
 }
 
+const STREAM_IDLE_MS = 45000;   // the chat reply stream: longest silence before giving up
+const SEARCH_TIMEOUT_MS = 150000; // a live search: the server's own worst case is about two minutes (slow company server + retries)
+
 const KEEP_KEYS = ["service", "origin", "destination", "destination_id", "start_date", "end_date", "travellers", "rooms", "children", "child_ages", "budget_tier", "budget", "budget_min", "area", "lat", "lng", "near_label", "stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "min_review", "order", "pickup", "drop", "vehicle", "when", "items"];
 const plainIntent = (intent) => Object.fromEntries(KEEP_KEYS.filter((k) => intent[k] !== undefined && intent[k] !== null && intent[k] !== "").map((k) => [k, intent[k]]));
 
@@ -299,7 +302,7 @@ export async function runSearch(intent, replyId) {
       ...(intent.service === "hotels" ? hotelFilters(intent) : {}),
       lang,                                      // the notes the server writes come in the chat's language
     };
-    const { data } = await http.post("/travel/search", body);
+    const { data } = await http.post("/travel/search", body, { timeout: SEARCH_TIMEOUT_MS });
     await http.post("/travel/cache", data.results).catch(() => {});
     const found = Array.isArray(data.results) ? data.results : [];
     patchMessage(replyId, {
@@ -375,7 +378,7 @@ export async function loadMore(msgId) {
   if (!msg.hasMore || !msg.searchBody) return;
   patchMessage(msgId, { loadingMore: true });
   try {
-    const { data } = await http.post("/travel/search", { ...msg.searchBody, page: (msg.page || 1) + 1 });
+    const { data } = await http.post("/travel/search", { ...msg.searchBody, page: (msg.page || 1) + 1 }, { timeout: SEARCH_TIMEOUT_MS });
     await http.post("/travel/cache", data.results).catch(() => {});
     patchMessage(msgId, (m) => {
       const seen = new Set(m.cards.map((c) => c.id));
@@ -442,9 +445,15 @@ export async function sendMessage(text, { userName = null, voice = null, onReply
   setMessages((old) => [...old, { id: userId, role: "user", text: t }, { id: replyId, role: "assistant", text: "", streaming: true }]);
 
   let answer = "";
+  // nothing for STREAM_IDLE_MS (a server restart or a dropped connection leaves the stream open but silent): stop waiting
+  const ctl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let idle = null;
+  const poke = () => { if (!ctl) return; clearTimeout(idle); idle = setTimeout(() => ctl.abort(), STREAM_IDLE_MS); };
   try {
+    poke();
     const resp = await fetch(`${API}/chat/stream`, {
       method: "POST",
+      ...(ctl ? { signal: ctl.signal } : {}),
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         message: t,
@@ -462,12 +471,14 @@ export async function sendMessage(text, { userName = null, voice = null, onReply
       }),
     });
     if (resp.status === 429) throw new Error("slow down");
+    if (!resp.ok || !resp.body) throw new Error("unavailable");       // 502 / 503 while the server restarts
     const reader = resp.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      poke();
       buffer += decoder.decode(value, { stream: true });
       const chunks = buffer.split("\n\n");
       buffer = chunks.pop();
@@ -484,11 +495,17 @@ export async function sendMessage(text, { userName = null, voice = null, onReply
       }
     }
   } catch (e) {
-    answer = e && e.message === "slow down"
-      ? "You are sending messages very fast. Please wait a few seconds."
-      : "Cannot reach the concierge right now. Please try again shortly.";
+    if (!answer.trim()) {
+      answer = e && e.message === "slow down"
+        ? "You are sending messages very fast. Please wait a few seconds."
+        : (e && e.name === "AbortError") ? "The reply is taking too long. Please send your message again."
+          : "Cannot reach the concierge right now. Please try again shortly.";
+    }
     patchMessage(replyId, { text: answer });
+  } finally {
+    clearTimeout(idle);
   }
+  if (!answer.trim()) answer = "I did not get a reply. Please send your message again.";
 
   const { clean: rawClean, intent } = extractSearchIntent(answer);
   const clean = guardReply(rawClean);

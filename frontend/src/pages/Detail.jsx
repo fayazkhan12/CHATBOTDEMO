@@ -77,6 +77,7 @@ export default function Detail() {
   const [seatPick, setSeatPick] = useState([]);
   const [boardId, setBoardId] = useState("");
   const [dropId, setDropId] = useState("");
+  const [busTry, setBusTry] = useState(0);       // "Try again" after the seat map failed to load
   const [pax, setPax] = useState({});            // seat -> { title, first_name, last_name, age }
   const [paxContact, setPaxContact] = useState({ email: "", phone: "" });
   const [brokenPhotos, setBrokenPhotos] = useState({});
@@ -137,7 +138,7 @@ export default function Detail() {
       })
       .catch((e) => { if (!stale) setBusState(e && e.response && e.response.status === 410 ? "expired" : "failed"); });
     return () => { stale = true; };
-  }, [item]);
+  }, [item, busTry]);
 
   // on a phone the reserve bar sits at the bottom, so the floating mic must sit above it
   const hasItem = !!item;
@@ -198,6 +199,7 @@ export default function Detail() {
     if (busRef) {
       if (busState === "loading") { toast.info("Loading the seats. One moment."); return; }
       if (busState === "expired") { toast.error("These live bus prices have expired. Please go back and search again."); return; }
+      if (busState !== "ready") { toast.info("The seats did not load. Tap Try again to load them."); return; }
       if (busState === "ready") {
         const need = Math.max(1, Math.min(6, Number(item.guests) || 1));
         if (seatPick.length !== need) { toast.info(`Choose ${need === 1 ? "a seat" : `${need} seats`} first.`); return; }
@@ -313,7 +315,7 @@ export default function Detail() {
     : Math.round((Number(item.price) || 0) * 100) / 100;
   const hero = photos.length ? photos[Math.min(photo, photos.length - 1)] : null;
   const reserveLabel = booking ? "Preparing…" : liveState === "loading" ? "Loading rooms…" : busState === "loading" ? "Loading seats…" : "Reserve now";
-  const reserveOff = booking || liveState === "loading" || liveState === "expired" || busState === "loading" || busState === "expired";
+  const reserveOff = booking || liveState === "loading" || liveState === "expired" || busState === "loading" || busState === "expired" || (isLiveBus && busState === "failed");
 
   const address = (content && content.address) || item.location;
   // where a ride to this hotel should end (the hotel's own coordinates when the supplier gave them)
@@ -456,7 +458,8 @@ export default function Detail() {
           )}
           {isLiveBus && busState === "failed" && (
             <div className="detail-section dl-note" data-testid="bus-failed">
-              Seats could not be loaded right now. You can still reserve at the listed fare.
+              The seats could not be loaded right now. A seat has to be chosen to book this bus.{" "}
+              <button type="button" className="btn-ghost" onClick={() => setBusTry((n) => n + 1)} data-testid="bus-retry">Try again</button>
             </div>
           )}
           {isLiveBus && busState === "ready" && (

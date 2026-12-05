@@ -950,6 +950,11 @@ FIXED = {
         "hinglish": "{from_} se {to} route abhi hamare bus partner ke paas available nahi hai, kisi bhi date pe nahi.{cities}",
         "hi": "{from_} से {to} का रूट अभी हमारे बस पार्टनर के पास उपलब्ध नहीं है, किसी भी तारीख़ पर नहीं।{cities}",
     },
+    "buses_gone": {
+        "en": "All of today's buses on this route have already left. Shall I check tomorrow?",
+        "hinglish": "Is route ki aaj ki saari buses nikal chuki hain. Kal ki dekhun?",
+        "hi": "इस रूट की आज की सारी बसें निकल चुकी हैं। कल की देखूँ?",
+    },
     "buses_routes": {
         "en": " These routes are giving buses right now: {list}.",
         "hinglish": " Ye routes abhi chal rahe hain: {list}.",

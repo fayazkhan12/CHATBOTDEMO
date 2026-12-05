@@ -1316,6 +1316,9 @@ async def travel_search(req: SearchRequest, request: Request):
         elif got["note"] == "none":
             bus_note = cmem.fixed("buses_none", req.lang or "en")
             mode = "LIVE"                       # a live answer: no bus on this route and day (no sample buses in its place)
+        elif got["note"] == "gone":
+            bus_note = cmem.fixed("buses_gone", req.lang or "en")
+            mode = "LIVE"
         elif got["note"] == "route":
             # the supplier does not serve this route at all: say so (another date won't help) and name the cities that work
             lang_ = req.lang or "en"
@@ -1710,6 +1713,9 @@ async def create_booking(body: BookingIn, user=Depends(optional_user)):
         except Exception as exc:  # only a convenience; a new booking is always safe
             logger.warning("booking reuse lookup skipped: %s", type(exc).__name__)
 
+    if not existing and item_id.startswith("bl-"):
+        # a live bus is booked only through its seat hold (/buses/book/hold): without it there are no seats, travellers or ticket
+        raise HTTPException(status_code=409, detail="Please choose your seats again: the hold on them has ended.")
     if existing:
         booking_id = existing["booking_id"]
         order_id = existing.get("razorpay_order_id") if use_razorpay else None
@@ -1786,6 +1792,10 @@ async def demo_confirm(body: Dict[str, str], user=Depends(optional_user)):
         raise HTTPException(status_code=404, detail="Not found")
     if booking.get("status") in ("confirmed", "paid"):
         return {"status": booking["status"], "booking_id": booking_id}
+    held = (booking.get("bus") or {}).get("hold_until")
+    if held and booking.get("status") == "pending_payment" and held < datetime.now(timezone.utc).isoformat():
+        await db.bookings.update_one({"booking_id": booking_id}, {"$set": {"status": "hold_expired", "bus.status": "expired"}})
+        raise HTTPException(status_code=409, detail="The 10 minutes to pay for these seats are over, so the seats were let go. Please choose your seats again.")
     await db.bookings.update_one(
         {"booking_id": booking_id},
         {"$set": {"status": "confirmed_demo", "confirmed_at": datetime.now(timezone.utc).isoformat()}},

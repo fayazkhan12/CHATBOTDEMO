@@ -207,6 +207,9 @@ export default function Checkout() {
         {when ? <div className="booking-row" data-testid="summary-when"><span>{isHotel ? "Stay" : "Trip"}</span><span className="dl-row-val">{when}</span></div> : null}
         {booking.bus ? (
           <>
+            {booking.bus.hold_until && booking.status === "pending_payment" ? (
+              <div className="dl-note" role="note" data-testid="summary-hold">Seats held till {new Date(booking.bus.hold_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Pay before that, or the seats are let go.</div>
+            ) : null}
             <div className="booking-row" data-testid="summary-seats"><span>Seats</span><span className="dl-row-val">{(booking.bus.passengers || []).map((p) => `${p.seat} (${p.first_name})`).join(", ")}</span></div>
             {booking.bus.boarding && booking.bus.boarding.name ? <div className="booking-row"><span>Boarding</span><span className="dl-row-val">{booking.bus.boarding.time ? `${booking.bus.boarding.time} · ` : ""}{booking.bus.boarding.name}</span></div> : null}
             {booking.bus.dropping && booking.bus.dropping.name ? <div className="booking-row"><span>Dropping</span><span className="dl-row-val">{booking.bus.dropping.time ? `${booking.bus.dropping.time} · ` : ""}{booking.bus.dropping.name}</span></div> : null}

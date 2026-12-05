@@ -398,6 +398,12 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
                             _SEARCHES.pop(k, None)
                             _LOCKS.pop(k, None)
     items = [x for x in (clean_bus(b, tui=tui, day=day, origin=origin, destination=destination, travellers=travellers) for b in raw) if x]
+    # a bus that has already left (or leaves in the next 30 minutes) can not be booked: never show it
+    soon = (datetime.utcnow() + timedelta(hours=5, minutes=30) + timedelta(minutes=30)).isoformat()
+    left = [x for x in items if x.get("departure") and x["departure"] < soon]
+    items = [x for x in items if not (x.get("departure") and x["departure"] < soon)]
+    if left and not items:
+        return {"items": [], "note": "gone"}
     seen, out = set(), []
     for it in items:
         if it["id"] not in seen:

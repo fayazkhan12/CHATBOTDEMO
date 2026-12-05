@@ -109,4 +109,28 @@ eq(x["status"], "cancelled", "all seats -> booking cancelled")
 # the refund window
 rules = d["cancellation_rules"]
 eq([bus_book.refund_for(1000, h_, rules)["refund"] for h_ in (2, 12, 30)], [0.0, 500.0, 900.0], "within 12h / 12-24h / >24h")
+# a bus booked without its seat hold is refused (no seats, travellers or ticket)
+x = c.post("/api/bookings", json={"item": {**bus}, "traveller": {"name": "Rohit Verma"}, "amount_rupees": bus["price"], "service": "bus"})
+eq(x.status_code, 409, "bus without a seat hold refused")
+
+# the seat hold runs out: the demo payment is refused and the seats are let go
+h2 = c.post("/api/buses/book/hold", json={**base, "seats": ["1W"], "passengers": [P1]}).json()
+import asyncio
+async def expire():
+    await server.db.bookings.update_one({"booking_id": h2["booking_id"]}, {"$set": {"bus.hold_until": "2000-01-01T00:00:00+00:00"}})
+import anyio
+anyio.run(expire)
+x = c.post("/api/bookings/demo-confirm", json={"booking_id": h2["booking_id"]})
+eq(x.status_code, 409, "expired hold -> no payment")
+eq(c.get(f"/api/bookings/{h2['booking_id']}").json()["status"], "hold_expired", "booking marked expired")
+
+# buses that already left today are not shown
+import datetime as _dt
+now_ist = _dt.datetime.utcnow() + _dt.timedelta(hours=5, minutes=30)
+today = now_ist.date().isoformat()
+BUS["departureTime"] = (now_ist - _dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00")
+BUS["arrivalTime"] = (now_ist + _dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00")
+bus_live._SEARCHES.clear()
+r = c.post("/api/travel/search", json={"service": "buses", "origin": "Ernakulam", "destination": "Thrissur", "start_date": today, "end_date": today, "travellers": 1, "lang": "hinglish"}).json()
+eq((r["results"], "nikal chuki" in (r["note"] or "")), ([], True), "departed buses hidden, told so")
 print("FAILS", fails)
