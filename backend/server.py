@@ -1319,13 +1319,17 @@ async def travel_search(req: SearchRequest, request: Request):
         elif got["note"] == "route":
             # the supplier does not serve this route at all: say so (another date won't help) and name the cities that work
             lang_ = req.lang or "en"
-            try:
-                cities = await _bus_live.stations()
-            except Exception:
-                cities = []
-            asked = {req.origin.strip().lower(), req.destination.strip().lower()}
-            cities = [c for c in cities if c.lower() not in asked]      # the two cities that just failed are no suggestion
-            hint = cmem.fixed("buses_cities", lang_).format(list=", ".join(cities)) if cities else ""
+            asked = (req.origin.strip().lower(), req.destination.strip().lower())
+            routes = _bus_live.working_routes(skip=asked)            # routes that really gave buses in the last hours
+            if routes:
+                hint = cmem.fixed("buses_routes", lang_).format(list=", ".join(routes))
+            else:
+                try:
+                    cities = await _bus_live.stations()
+                except Exception:
+                    cities = []
+                cities = [c for c in cities if c.lower() not in asked][:6]    # the two cities that just failed are no suggestion
+                hint = cmem.fixed("buses_cities", lang_).format(list=", ".join(cities)) if cities else ""
             bus_note = cmem.fixed("buses_route", lang_).format(from_=req.origin.strip().title(), to=req.destination.strip().title(), cities=hint)
             mode = "LIVE"
         else:

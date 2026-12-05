@@ -148,7 +148,7 @@ def real(r: httpx.Request):
     if p.endswith("/bus/amenities"): return httpx.Response(200, json=REAL_AMEN)
     if p.endswith("/bus/stations"):
         return httpx.Response(200, json={"success": True, "data": [{"name": n, "type": t, "alternateCity": None} for n, t in
-                                         [("Chennai", "from"), ("Delhi", "from"), ("Bangalore", "to"), ("Chennai", "to"), ("Pune", "popular")]]})
+                                         [("Chennai", "from"), ("Delhi", "from"), ("Bangalore", "to"), ("Chennai", "to"), ("Bengaluru", "popular"), ("Pune", "popular")]]})
     return httpx.Response(404)
 class RealFake(Real):
     def __init__(self, *a, **k): k["transport"] = httpx.MockTransport(real); super().__init__(*a, **k)
@@ -171,6 +171,11 @@ import time as _t; t0 = _t.time()
 r = c.post("/api/travel/search", json={**body, "origin": "Delhi", "destination": "Jaipur", "lang": "hinglish"}).json()
 print(r["note"])
 eq((r["results"], calls2["results"] <= 2, "route abhi" in (r["note"] or ""), "kisi bhi date" in (r["note"] or "")), ([], True, True, True), "supplier 502 -> route not served, stops after 2 tries")
+eq("Chennai → Bangalore" in r["note"] and "chal rahe" in r["note"], True, "suggests a route that really gave buses")
+bus_live._WORKING.clear(); bus_live._STATIONS["until"] = 0
+r = c.post("/api/travel/search", json={**body, "origin": "Delhi", "destination": "Jaipur", "lang": "hinglish", "start_date": DAY}).json()
+print(r["note"])
+eq(("partner ki list" in r["note"], "mil rahi" in r["note"]), (True, False), "no working route known -> cities, without a promise")
 
 # the company server down -> sample buses, clearly marked
 def down(r): return httpx.Response(503)

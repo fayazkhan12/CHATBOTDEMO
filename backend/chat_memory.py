@@ -950,10 +950,15 @@ FIXED = {
         "hinglish": "{from_} se {to} route abhi hamare bus partner ke paas available nahi hai, kisi bhi date pe nahi.{cities}",
         "hi": "{from_} से {to} का रूट अभी हमारे बस पार्टनर के पास उपलब्ध नहीं है, किसी भी तारीख़ पर नहीं।{cities}",
     },
+    "buses_routes": {
+        "en": " These routes are giving buses right now: {list}.",
+        "hinglish": " Ye routes abhi chal rahe hain: {list}.",
+        "hi": " ये रूट अभी चल रहे हैं: {list}।",
+    },
     "buses_cities": {
-        "en": " Buses are coming up between these cities: {list}.",
-        "hinglish": " Abhi in sheharon ke beech buses mil rahi hain: {list}.",
-        "hi": " अभी इन शहरों के बीच बसें मिल रही हैं: {list}।",
+        "en": " Cities on our bus partner's list: {list}.",
+        "hinglish": " Hamare bus partner ki list mein ye shehar hain: {list}.",
+        "hi": " हमारे बस पार्टनर की सूची में ये शहर हैं: {list}।",
     },
     "buses_demo": {
         "en": "Live bus prices are not available right now, so these are SAMPLE buses (not real). Shall I try the live search again?",

@@ -408,6 +408,7 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
         log.warning("bus search: %d buses came back but none could be read (see /api/buses/live/shape)", len(raw))
     if out:
         note = ""
+        _WORKING[(origin.strip().title(), destination.strip().title())] = time.time()
     elif raw:
         note = "down"                   # buses came back but could not be read
     elif last_status in (0, 503, 504):
@@ -419,7 +420,38 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
     return {"items": out, "note": note}
 
 
-# The company's own city list (POST /bus/stations: [{name, type: from | to | popular}]), to suggest routes that work.
+# Routes that really gave buses lately (any visitor's search): the honest suggestion when a route is not served.
+_WORKING: Dict[Tuple[str, str], float] = {}
+WORKING_TTL = 6 * 3600
+
+
+def working_routes(limit: int = 4, skip: Tuple[str, ...] = ()) -> List[str]:
+    now = time.time()
+    seen, out = set(), []
+    for (a, b), at in sorted(_WORKING.items(), key=lambda kv: -kv[1]):
+        if now - at > WORKING_TTL or a.lower() in skip and b.lower() in skip:
+            continue
+        key = (_same_city(a), _same_city(b))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(f"{a} → {b}")
+        if len(out) >= limit:
+            break
+    return out
+
+
+_ALIASES = {"bengaluru": "bangalore", "bombay": "mumbai", "madras": "chennai", "calcutta": "kolkata", "gurgaon": "gurugram",
+            "vizag": "visakhapatnam", "trivandrum": "thiruvananthapuram", "cochin": "kochi"}
+
+
+def _same_city(name: str) -> str:
+    n = name.strip().lower()
+    return _ALIASES.get(n, n)
+
+
+# The company's own city list (POST /bus/stations: [{name, type: from | to | popular}]). Only "this city is on the partner's list",
+# never a promise that buses run there (Delhi and Jaipur are on it and their route fails).
 _STATIONS: Dict[str, Any] = {"until": 0.0, "names": []}
 
 
@@ -433,7 +465,7 @@ async def stations() -> List[str]:
         rows = body.get("data") if isinstance(body, dict) else body
         for r in rows if isinstance(rows, list) else []:
             n = _text(_get(r, "name", "cityName", "city") if isinstance(r, dict) else r, 40)
-            if n and n.lower() not in {x.lower() for x in names}:
+            if n and _same_city(n) not in {_same_city(x) for x in names}:
                 names.append(n)
     except BusError as exc:
         log.warning("bus stations failed: %s", exc)
