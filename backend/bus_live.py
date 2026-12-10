@@ -28,6 +28,11 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
+
+try:
+    import bus_filters
+except ImportError:  # started from the repo root
+    from backend import bus_filters
 from pydantic import BaseModel, Field
 
 log = logging.getLogger("destinoway.bus")
@@ -244,21 +249,60 @@ def _bus_list(body: Any) -> List[Dict[str, Any]]:
     return best
 
 
+def _has_bus_list(body: Any) -> bool:
+    """The answer carries a list of buses, even an empty one (a filter nothing matched), not an error without one."""
+    level = [body]
+    for _ in range(4):
+        nxt = []
+        for o in level:
+            if isinstance(o, dict):
+                for k, v in o.items():
+                    if _norm(k) in ("buses", "journey", "busresults", "results", "items") and isinstance(v, list):
+                        return True
+                    if isinstance(v, (dict, list)):
+                        nxt.append(v)
+        level = nxt
+    return False
+
+
 def _tui_of(body: Any) -> str:
     v = _deep(body, "tui", "searchTui", "traceId", "searchId", "token")
     s = _text(v, 160)
     return s if TUI_RE.match(s or "x!") else ""
 
 
-def _bus_flags(kind: str, raw: Dict[str, Any]) -> Tuple[Optional[bool], Optional[bool]]:
+def _bus_flags(kind: str, raw: Dict[str, Any]) -> Tuple[Optional[bool], Optional[str]]:
+    """(AC?, berth): berth "sleeper" | "seater" | "both" ("Seater/Sleeper") | "semi" (a semi-sleeper is a reclining seat) | None."""
     k = kind.lower()
     ac = _truthy(_get(raw, "isAc", "ac", "isAC", "acBus"))
-    sl = _truthy(_get(raw, "isSleeper", "sleeper"))
     if ac is None and k:
         ac = False if re.search(r"non[\s-]*a\.?c", k) else (True if re.search(r"\ba\.?c\b|a/c|air", k) else None)
-    if sl is None and k:
-        sl = True if "sleeper" in k else (False if "seater" in k else None)
-    return ac, sl
+    sl = _truthy(_get(raw, "isSleeper", "sleeper"))
+    semi = bool(re.search(r"semi[\s-]*sleeper", k))
+    has_sleeper = bool(re.search(r"(?<!semi )(?<!semi-)sleeper", k)) if k else bool(sl)
+    has_seater = "seater" in k
+    if semi and not has_sleeper:
+        berth = "semi"
+    elif has_sleeper and (has_seater or semi):
+        berth = "both"
+    elif has_sleeper or sl:
+        berth = "sleeper"
+    elif has_seater:
+        berth = "seater"
+    else:
+        berth = None
+    return ac, berth
+
+
+def _place_names(v: Any) -> Optional[List[str]]:
+    if not isinstance(v, list):
+        return None
+    out: List[str] = []
+    for p in v[:30]:
+        n = _text(p, 60) if not isinstance(p, dict) else _text(_get(p, "name", "address", "location", "landmark"), 60)
+        if n and n not in out:
+            out.append(n)
+    return out or None
 
 
 def clean_bus(raw: Dict[str, Any], *, tui: str, day: date, origin: str, destination: str, travellers: int) -> Optional[Dict[str, Any]]:
@@ -276,13 +320,13 @@ def clean_bus(raw: Dict[str, Any], *, tui: str, day: date, origin: str, destinat
     seats_left = _num(_get(raw, "availableSeats", "seatsAvailable", "availSeats", "available_seats", "availableSeat", "seats"))
     provider = _text(_get(raw, "providerCode", "provider", "supplierCode", "vendorCode", "source"), 20)
     rating = _num(_get(raw, "rating", "ratings", "busRating", "operatorRating"))
-    ac, sleeper = _bus_flags(kind, raw)
+    ac, berth = _bus_flags(kind, raw)
     travellers = max(1, min(int(travellers or 1), MAX_SEATS))
     meta = []
     if ac is not None:
         meta.append("AC" if ac else "Non-AC")
-    if sleeper is not None:
-        meta.append("Sleeper" if sleeper else "Seater")
+    if berth:
+        meta.append({"sleeper": "Sleeper", "seater": "Seater", "both": "Seater/Sleeper", "semi": "Semi-sleeper"}[berth])
     if seats_left:
         meta.append(f"{int(seats_left)} seats left")
     meta.append(f"₹{round(fare):,} per seat")
@@ -295,6 +339,12 @@ def clean_bus(raw: Dict[str, Any], *, tui: str, day: date, origin: str, destinat
         "price": round(fare * travellers, 2), "fare_per_seat": round(fare, 2), "currency": "INR",
         "meta": meta[:4],          # no stock photo: the card shows a bus icon (the company gives no bus pictures)
         "seats_left": int(seats_left) if seats_left else None,
+        "ac": ac, "berth": berth,
+        "duration_min": int((arr - dep).total_seconds() // 60) if dep and arr and arr > dep
+        else (int(_num(_get(raw, "durationMinutes", "durationInMins")) or 0) or None),
+        "pickups": _place_names(_get(raw, "pickups", "boardingPoints", "pickPoints")),
+        "drops": _place_names(_get(raw, "dropoffs", "droppingPoints", "dropPoints")),
+        "free_cancel": bool(_truthy(_get(raw, "zeroCancellation", "freeCancellation")) or False) or None,
         "rating": round(rating, 1) if rating and 0 < rating <= 5 else None,
         "tui": tui, "bus_service_id": sid, "provider_code": provider if CODE_RE.match(provider) else "",
         "journey_date": day.isoformat(), "check_in": day.isoformat(), "guests": travellers,
@@ -344,8 +394,12 @@ _SEARCHES: Dict[str, Tuple[str, float]] = {}
 _LOCKS: Dict[str, asyncio.Lock] = {}
 
 
-async def search(origin: str, destination: str, day: date, travellers: int = 1, sleep=asyncio.sleep) -> Dict[str, Any]:
-    """{items, note}. note: '' | 'none' (no bus on this route and day) | 'down' (the company server did not answer)."""
+async def search(origin: str, destination: str, day: date, travellers: int = 1, sleep=asyncio.sleep,
+                 filters: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """{items, note, matched}. note: '' | 'none' (no bus on this route and day) | 'down' (the company server did not answer) | ...
+    filters (bus_filters keys): the company's own filter first, then the exact time window and the order here. matched False =
+    no bus fits them, so every bus is returned (in the asked order) and the chat says so."""
+    filters = bus_filters.clean(filters or {})
     key = f"{origin.strip().lower()}|{destination.strip().lower()}|{day.isoformat()}"
     async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=10.0)) as client:
         lock = _LOCKS.setdefault(key, asyncio.Lock())
@@ -399,7 +453,36 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
                         for k, _ in sorted(_SEARCHES.items(), key=lambda kv: kv[1][1])[:100]:
                             _SEARCHES.pop(k, None)
                             _LOCKS.pop(k, None)
-    items = [x for x in (clean_bus(b, tui=tui, day=day, origin=origin, destination=destination, travellers=travellers) for b in raw) if x]
+    matched = True
+    company_did = False
+    narrow = {k: v for k, v in filters.items() if k != "bus_order"}
+    if raw and tui and narrow:
+        wanted = bus_filters.to_company(filters, [_text(_get(b, "operatorName", "travelsName", "operator"), 80) for b in raw])
+        if wanted and (not filters.get("bus_operator") or wanted.get("operators")):
+            try:
+                async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+                    body = await _post(client, "/search/results", {"tui": tui, "filters": wanted}, "filtered")
+                got = _bus_list(body)
+                if not got and not _has_bus_list(body):
+                    raise BusError(502, "no bus list in the filtered answer")
+                company_did = True
+                if got:
+                    raw_f = got
+                else:
+                    raw_f, matched = raw, False
+            except BusError as exc:
+                log.warning("company bus filter failed, filtering here: %s", exc)
+    items = [x for x in (clean_bus(b, tui=tui, day=day, origin=origin, destination=destination, travellers=travellers)
+                         for b in (raw_f if company_did and matched else raw)) if x]
+    if narrow and matched:
+        # after the company's filter only what it cannot do (the exact window, a part of an operator's name); without it, all of it
+        rest = {k: v for k, v in narrow.items() if k in ("bus_dep_from", "bus_dep_to", "bus_operator")} if company_did else narrow
+        kept = [x for x in items if bus_filters.matches(x, rest)] if rest else items
+        if kept:
+            items = kept
+        else:
+            matched = False
+            items = [x for x in (clean_bus(b, tui=tui, day=day, origin=origin, destination=destination, travellers=travellers) for b in raw) if x]
     # a bus that has already left (or leaves in the next 30 minutes) can not be booked: never show it
     soon = (datetime.utcnow() + timedelta(hours=5, minutes=30) + timedelta(minutes=30)).isoformat()
     left = [x for x in items if x.get("departure") and x["departure"] < soon]
@@ -411,7 +494,7 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
         if it["id"] not in seen:
             seen.add(it["id"])
             out.append(it)
-    out.sort(key=lambda x: (x.get("departure") or "9999", x["price"]))
+    out = bus_filters.order(out, filters.get("bus_order"))
     if raw and not out:
         log.warning("bus search: %d buses came back but none could be read (see /api/buses/live/shape)", len(raw))
     if out:
@@ -425,7 +508,7 @@ async def search(origin: str, destination: str, day: date, travellers: int = 1, 
         note = "route"                  # the supplier fails this route outright ("AKBAR bus getexpresssearch failed"): another date won't help
     else:
         note = "none"                   # the route works, there is just no bus that day
-    return {"items": out, "note": note}
+    return {"items": out, "note": note, "matched": matched if out else True}
 
 
 # Routes that really gave buses lately (any visitor's search): the honest suggestion when a route is not served.

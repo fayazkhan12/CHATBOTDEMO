@@ -25,8 +25,8 @@ def buses():
             {"busServiceId": "2000005558120028889", "travelsName": "Jain Travels", "busType": "Non AC Seater",
              "departureTime": "1350", "arrivalTime": "1830", "fares": ["650"], "availableSeats": "12", "providerCode": "RB"}]}}
     return {"Result": {"TraceId": TUI, "BusResults": [   # PascalCase, ISO times, nested price
-        {"ResultIndex": "77", "TravelName": "Hans Travels", "BusType": "Volvo AC Seater", "DepartureTime": "2026-12-10T22:15:00",
-         "ArrivalTime": "2026-12-11T05:45:00", "BusPrice": {"PublishedPrice": 1250.5}, "AvailableSeats": 30}]}}
+        {"ResultIndex": "77", "TravelName": "Hans Travels", "BusType": "Volvo AC Seater", "DepartureTime": f"{DAY}T22:15:00",
+         "ArrivalTime": (dt.date.fromisoformat(DAY) + dt.timedelta(days=1)).isoformat() + "T05:45:00", "BusPrice": {"PublishedPrice": 1250.5}, "AvailableSeats": 30}]}}
 
 def layout():
     return {"data": {"seats": [
@@ -115,8 +115,8 @@ eq(bool(c.get("/api/buses/live/shape").json()["answers"].get("search")), True, "
 
 # the real company answers (captured from api-dev on 4 Dec 2026, Chennai -> Bangalore)
 REAL_BUS = {"busServiceId": "2000005558220079254", "provider": "RB", "operatorName": "RB", "operatorId": 28497314,
-            "busType": "scania AC Seater/Sleeper Luxury (1+1)", "from": "Chennai", "to": "Bangalore", "departureTime": "2026-12-10T13:00:00",
-            "arrivalTime": "2026-12-11T05:00:00", "durationMinutes": 960, "availableSeats": 20, "customerFare": 229, "refundable": False,
+            "busType": "scania AC Seater/Sleeper Luxury (1+1)", "from": "Chennai", "to": "Bangalore", "departureTime": f"{DAY}T13:00:00",
+            "arrivalTime": (dt.date.fromisoformat(DAY) + dt.timedelta(days=1)).isoformat() + "T05:00:00", "durationMinutes": 960, "availableSeats": 20, "customerFare": 229, "refundable": False,
             "partialCancellation": True, "zeroCancellation": False, "pickups": [{"address": "Adyar", "time": "13:00"}],
             "dropoffs": [{"address": "asd", "time": "05:00"}]}
 REAL_LAYOUT = {"success": True, "message": "Bus seat layout fetched successfully", "data": {"tui": TUI, "totalNoofRows": 0, "totalNoofColumns": 0,
@@ -157,7 +157,7 @@ bus_live._SEARCHES.clear(); bus_live._DETAILS.clear(); SHAPE["route"] = "Chennai
 r = c.post("/api/travel/search", json={**body, "origin": "Chennai", "destination": "Bangalore", "travellers": 1}).json()
 x = r["results"][0]
 eq((r["mode"], x["title"], x["fare_per_seat"], x["departure"][11:16], x["duration"], x["meta"][:2]),
-   ("LIVE", "RB", 229.0, "13:00", "16h 00m", ["AC", "Sleeper"]), "real bus card")
+   ("LIVE", "RB", 229.0, "13:00", "16h 00m", ["AC", "Seater/Sleeper"]), "real bus card")
 ref = {k: x[k] for k in ("tui", "bus_service_id", "journey_date", "provider_code")}
 d = c.post("/api/buses/live/detail", json=ref).json()
 eq([(s["name"], s["available"], s["upper"], s.get("ladies")) for s in d["seats"]], [("1", True, False, False), ("6", False, False, True), ("21", True, True, False)], "real seats")

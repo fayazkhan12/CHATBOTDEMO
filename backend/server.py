@@ -41,11 +41,15 @@ try:
     import chat_memory as cmem
     import chat_rooms
     import chat_bus
+    import chat_ticket
+    import bus_filters
     import geo
 except ImportError:  # the app was started from the repo root as backend.server
     from backend import chat_memory as cmem
     from backend import chat_rooms
     from backend import chat_bus
+    from backend import chat_ticket
+    from backend import bus_filters
     from backend import geo
 
 # backend -> AI chatbot -> modules -> src -> project root
@@ -231,6 +235,18 @@ class SearchRequest(BaseModel):
     lat: Optional[float] = Field(None, ge=5, le=38)
     lng: Optional[float] = Field(None, ge=67, le=98)
     near_label: Optional[str] = Field(None, max_length=60)
+    # bus filters (bus_filters.py): the company's own filter where it can, the rest and the order here
+    bus_ac: Optional[bool] = None
+    bus_berth: Optional[Literal["sleeper", "seater"]] = None
+    bus_dep_from: Optional[str] = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    bus_dep_to: Optional[str] = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    bus_fare_min: Optional[float] = Field(None, ge=1, le=100_000)
+    bus_fare_max: Optional[float] = Field(None, ge=1, le=100_000)
+    bus_operator: Optional[str] = Field(None, max_length=40)
+    bus_board: Optional[str] = Field(None, max_length=40)
+    bus_drop: Optional[str] = Field(None, max_length=40)
+    bus_free_cancel: Optional[bool] = None
+    bus_order: Optional[Literal["cheap", "early", "late", "fast"]] = None
     page: int = Field(1, ge=1, le=50)
     sort: Literal["recommended", "price", "duration", "rating"] = "recommended"
     nationality: str = Field("IN", min_length=2, max_length=2)
@@ -1305,14 +1321,20 @@ async def travel_search(req: SearchRequest, request: Request):
         elif live:
             live_note = live.get("note")       # why there is nothing to show
     bus_note: Optional[str] = None
+    bus_label = ""
     if req.service == "buses" and _bus_live is not None and BUS_LIVE and req.origin.strip() and req.destination.strip():
         try:
-            got = await _bus_live.search(req.origin.strip(), req.destination.strip(), sd, req.travellers)
+            got = await _bus_live.search(req.origin.strip(), req.destination.strip(), sd, req.travellers,
+                                         filters=bus_filters.clean(req.model_dump()))
         except Exception:
             logger.exception("live bus search failed")
             got = {"items": [], "note": "down"}
         if got["items"]:
             results, mode = got["items"], "LIVE"
+            bus_label = bus_filters.label(bus_filters.clean(req.model_dump()), req.lang or "en")
+            narrow = {k: v for k, v in bus_filters.clean(req.model_dump()).items() if k != "bus_order"}
+            if narrow and not got.get("matched", True):
+                bus_note = cmem.fixed("buses_nomatch", req.lang or "en").format(what=bus_filters.label(narrow, req.lang or "en"))
         elif got["note"] == "none":
             bus_note = cmem.fixed("buses_none", req.lang or "en")
             mode = "LIVE"                       # a live answer: no bus on this route and day (no sample buses in its place)
@@ -1359,7 +1381,8 @@ async def travel_search(req: SearchRequest, request: Request):
         "status": "success", "mode": mode, "service": req.service,
         "results": results, "note": note, "area": req.area if req.service == "hotels" else None,
         "total": total, "page": page, "budget_tier": req.budget_tier, "widened": bool(live and live.get("widened")),
-        "filters": "" if (live and live.get("filters_failed")) else (cmem.filters_label(_req_filters(req), req.lang or "en") if req.service == "hotels" else ""),
+        "filters": "" if (live and live.get("filters_failed")) else (cmem.filters_label(_req_filters(req), req.lang or "en") if req.service == "hotels"
+                                                                     else bus_label),
         "has_more": bool(total and page and page * PAGE_SIZE < total),
         "searched_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -2113,6 +2136,14 @@ def _merge_filters(block: Dict[str, Any], found: Dict[str, Any], clear: bool) ->
 def _apply_filters(reply: str, block: Optional[Dict[str, Any]], user_text: str) -> Tuple[str, Optional[Dict[str, Any]]]:
     """The filters the visitor typed in THIS message go into the hotel search, whatever the model wrote ("3 star se upar",
     "free cancellation wale", "filters hatao")."""
+    if block and block.get("service") == "buses":
+        found, clear = bus_filters.parse(user_text, budget=_budget_in_text)
+        if not found and not clear:
+            return reply, block
+        block = bus_filters.merge(block, found, clear)
+        m = re.search(r"<search>.*?</search>", reply, re.S)
+        tag = f"<search>{json.dumps(block, ensure_ascii=False)}</search>"
+        return (reply[:m.start()] + tag + reply[m.end():] if m else f"{reply}\n{tag}"), block
     if not block or block.get("service") != "hotels":
         return reply, block
     found, clear = _filters_in_text(user_text)
@@ -2128,9 +2159,18 @@ def _apply_filters(reply: str, block: Optional[Dict[str, Any]], user_text: str) 
 def _filter_followup(trip: Optional[Dict[str, Any]], results: Optional[Dict[str, Any]], user_text: str) -> Optional[Tuple[Dict[str, Any], str]]:
     """Hotels are on screen and the visitor only asks to filter or sort them, but the model wrote no search: the same search
     with the filters, and the line that goes with it. None for anything else (a question about a hotel, a new trip)."""
+    text = str(user_text or "")
+    if trip and trip.get("service") == "buses" and results and results.get("service") == "buses":
+        if "?" in text or re.search(r"\bkya\b|\bkyaa\b|क्या", text, re.I):
+            return None
+        ops = [str(it.get("title") or "") for it in results.get("items") or []]
+        found, clear = bus_filters.parse(text, operators=ops, budget=_budget_in_text)
+        if not found and not clear:
+            return None
+        block = bus_filters.merge(dict(trip), found, clear)
+        return block, ("bus_filters_on" if bus_filters.label(block) else "bus_filters_off")
     if not trip or trip.get("service") != "hotels" or not results or results.get("service") != "hotels":
         return None
-    text = str(user_text or "")
     if "?" in text or re.search(r"\bkya\b|\bkyaa\b|क्या", text, re.I) or not _FILTER_ASK.search(text):
         return None
     found, clear = _filters_in_text(text)
@@ -2373,6 +2413,9 @@ async def _fix_search_block(raw: Any, user_text: str, today: date, trip: Optiona
                     raw[key] = trip[key]
         if service != "hotels" and not _clean(raw.get("origin"), 80) and trip.get("origin"):
             raw["origin"] = trip["origin"]
+        if (service == "buses" and not any(k in raw for k in bus_filters.KEYS) and not raw.get("no_filters")
+                and _same_place(dest, trip.get("destination")) and _same_place(_clean(raw.get("origin"), 80) or str(trip.get("origin") or ""), trip.get("origin"))):
+            raw.update(bus_filters.clean(trip))      # "sasti wali dikhao" after "AC sleeper": the AC sleeper stays
         if service == "hotels" and "area" not in raw and trip.get("area") and _same_place(dest, trip.get("destination")):
             raw["area"] = trip["area"]
         if (service == "hotels" and not raw.get("area") and trip.get("lat") is not None and "lat" not in raw
@@ -2383,7 +2426,7 @@ async def _fix_search_block(raw: Any, user_text: str, today: date, trip: Optiona
                 and _same_place(dest, trip.get("destination"))):
             raw.update(cmem.clean_filters(trip))
 
-    travellers = 2
+    travellers = 1 if service == "buses" else 2          # a bus: one seat unless more people were named
     if raw.get("travellers") not in (None, ""):
         try:
             travellers = int(float(raw.get("travellers")))
@@ -2458,6 +2501,8 @@ async def _fix_search_block(raw: Any, user_text: str, today: date, trip: Optiona
                 return block, "area_not_found:" + area_in
     else:
         block["origin"] = _clean(raw.get("origin"), 80) or dest
+        if service == "buses":
+            block.update(bus_filters.clean(raw))
     return block, "ok"
 
 
@@ -2581,7 +2626,11 @@ SYSTEM_PROMPT = (
     "STYLE RULES - STRICT:\n"
     "1. Every reply MAX 2 short sentences. Voice-friendly, conversational. No markdown, no bullet lists, no emoji dump, no ** bold **.\n"
     "2. Ask ONLY ONE question at a time. Flow for HOTELS: pick service -> destination -> check-in date -> number of nights (or the check-out date) -> travellers -> budget -> search (NEVER ask origin for hotels). "
-    "Flow for flights and buses: pick service -> destination -> origin -> date -> travellers -> search. "
+    "Flow for flights: pick service -> destination -> origin -> date -> travellers -> search. "
+    "Flow for buses: origin -> destination -> date -> search. For a bus do NOT ask how many people: travellers is 1 unless the visitor "
+    "named more (\"2 log\", \"family of 4\"). Bus filters go in the block when asked: \"bus_ac\": true|false, \"bus_berth\": \"sleeper\"|\"seater\", "
+    "\"bus_dep_from\"/\"bus_dep_to\": \"HH:MM\" (24h), \"bus_fare_max\"/\"bus_fare_min\" per seat, \"bus_operator\", \"bus_board\" (boarding point), "
+    "\"bus_drop\", \"bus_free_cancel\": true, \"bus_order\": \"cheap\"|\"early\"|\"late\"|\"fast\". Never invent a filter nobody asked for. "
     "Flow for RIDES (bike taxi, auto, cab): pickup place -> drop place -> search. For a ride ask for the pickup place first and the drop place next, never both in one question, and never ask dates, travellers or budget. Never jump ahead.\n"
     "3. Talk like a human friend - contractions, light interjections. Never sound robotic or like a travel brochure.\n"
     "4. Do NOT dump prices, itineraries, or options unprompted.\n"
@@ -2858,6 +2907,89 @@ async def _answer(contents: list, system_text: str, named: str, today: date, tri
         return cmem.fixed("ask_city", lang), None
 
 
+# "pakka cancel karun?" waits here for the yes / no: user_id -> {booking_id, seats, stage: "confirm" | "which", until}
+_PENDING_CANCEL: Dict[str, Dict[str, Any]] = {}
+PENDING_CANCEL_S = 300
+
+
+async def _ticket_text(request: Request, user_text: str, lang: str) -> str:
+    """The reply about the visitor's own bus ticket, or "" when the message is not about it. A cancel happens only after
+    the visitor was told the refund and said yes (within 5 minutes)."""
+    if _bus_book is None:
+        return ""
+    asked = chat_ticket.ticket_request(user_text)
+    pending = None
+    user = None
+    try:
+        user = await optional_user(request)
+    except Exception:
+        user = None
+    uid = (user or {}).get("user_id")
+    if uid:
+        pending = _PENDING_CANCEL.get(uid)
+        if pending and pending["until"] < time.time():
+            _PENDING_CANCEL.pop(uid, None)
+            pending = None
+    if not asked and not pending:
+        return ""
+    if not uid:
+        return chat_ticket.line("login", lang) if asked else ""
+
+    async def booking_by_id(bid: str) -> Optional[Dict[str, Any]]:
+        return await db.bookings.find_one({"booking_id": bid, "user_id": uid}, {"_id": 0})
+
+    if pending and not asked:
+        if pending["stage"] == "confirm":
+            if chat_ticket.is_no(user_text):
+                _PENDING_CANCEL.pop(uid, None)
+                return chat_ticket.line("kept", lang)
+            if not chat_ticket.is_yes(user_text):
+                return ""                                   # something else: the question stays open for a little while
+            _PENDING_CANCEL.pop(uid, None)
+            booking = await booking_by_id(pending["booking_id"])
+            if not booking:
+                return chat_ticket.line("none", lang)
+            try:
+                rows = _bus_book.quote_for(booking, pending["seats"])["seats"]
+                result = await _bus_book.cancel_booking_seats(booking, pending["seats"])
+            except HTTPException as exc:
+                return chat_ticket.line("cant", lang).format(why=exc.detail)
+            return chat_ticket.cancel_done(result, rows, lang)
+        # stage "which": the seat numbers (or "saari") after "kaun si seat cancel karun?"
+        asked = ("cancel", [m.group(1) for m in re.finditer(r"\b([A-Za-z]{0,2}\d{1,2}[A-Za-z]?)\b", user_text)])
+        if not asked[1] and not re.search(r"\b(?:saari|sari|sab|all|dono|both|poori|puri)\b", user_text, re.I):
+            _PENDING_CANCEL.pop(uid, None)
+            return ""
+    try:
+        bookings = await _bus_book.user_bus_bookings(uid)
+    except Exception:
+        logger.exception("bus bookings lookup failed")
+        bookings = []
+    if not bookings:
+        return chat_ticket.line("none", lang)
+    kind, seats = asked
+    booking = next((b for b in bookings if pending and b["booking_id"] == pending.get("booking_id")), bookings[0])
+    if kind == "show":
+        return chat_ticket.ticket_reply(booking, lang, more=len(bookings) - 1)
+    active = [p["seat"] for p in (booking.get("bus") or {}).get("passengers", []) if p.get("status") != "cancelled"]
+    if not active:
+        return chat_ticket.line("cant", lang).format(why="every seat on it is already cancelled.")
+    if not seats:
+        if len(active) > 1 and not re.search(r"\b(?:saari|sari|sab|all|dono|both|poori|puri|whole|entire)\b", user_text, re.I):
+            _PENDING_CANCEL[uid] = {"booking_id": booking["booking_id"], "seats": [], "stage": "which", "until": time.time() + PENDING_CANCEL_S}
+            return chat_ticket.line("which_seat", lang).format(seats=", ".join(active))
+        seats = active
+    wrong = [x for x in seats if x not in active]
+    if wrong:
+        return chat_ticket.line("bad_seat", lang).format(seat=wrong[0], seats=", ".join(active))
+    try:
+        quote = _bus_book.quote_for(booking, seats)
+    except HTTPException as exc:
+        return chat_ticket.line("cant", lang).format(why=exc.detail)
+    _PENDING_CANCEL[uid] = {"booking_id": booking["booking_id"], "seats": seats, "stage": "confirm", "until": time.time() + PENDING_CANCEL_S}
+    return chat_ticket.cancel_question(quote, lang)
+
+
 async def _bus_text(row: Dict[str, Any], topic: str, lang: str) -> str:
     if _bus_live is None or not row.get("jd"):
         return chat_bus.bus_reply(row, topic, None, lang, "down")
@@ -2907,6 +3039,14 @@ async def chat_stream(req: ChatRequest, request: Request):
         today = _today_ist()
         lang = _lang_code(user_text, history_users)
 
+        # a booked bus ticket: "meri ticket dikhao", "seat 2 cancel karo" (and the yes / no to the refund it was told)
+        ticket_text = await _ticket_text(request, user_text, lang)
+        if ticket_text:
+            yield f"data: {json.dumps({'type': 'token', 'text': ticket_text}, ensure_ascii=False)}\n\n"
+            _spawn(_log_chat(user_text, ticket_text, req.language))
+            yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
+            return
+
         # an answer that plainly does not fit the question just asked (a date given as a place, a date that has passed,
         # 15 guests): say so and ask again, no need to bother the model
         quick = cmem.pre_check(turns, user_text, today, lang)
@@ -2918,6 +3058,14 @@ async def chat_stream(req: ChatRequest, request: Request):
 
         # "pehle hotel ke rooms dikhao": the rooms of a hotel on screen, straight from the company's rooms API (the model never
         # sees room prices, so it can not get them wrong)
+        two = chat_bus.compare_request(results, user_text)      # "pehli aur dusri compare karo": from the cards on screen
+        if two:
+            text_out = chat_bus.compare_reply(two[0], two[1], lang)
+            yield f"data: {json.dumps({'type': 'token', 'text': text_out}, ensure_ascii=False)}\n\n"
+            _spawn(_log_chat(user_text, text_out, req.language))
+            yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
+            return
+
         bus_q = chat_bus.bus_request(results, user_text, selection)
         if bus_q:
             text_out = await _bus_text(bus_q[0], bus_q[1], lang)
@@ -2976,7 +3124,9 @@ async def chat_stream(req: ChatRequest, request: Request):
         if not block:
             follow = _filter_followup(trip, results, user_text)
             if follow:
-                line = cmem.fixed(follow[1], lang).format(what=cmem.filters_label(cmem.clean_filters(follow[0]), lang))
+                what = (bus_filters.label(follow[0], lang) if follow[0].get("service") == "buses"
+                        else cmem.filters_label(cmem.clean_filters(follow[0]), lang))
+                line = cmem.fixed(follow[1], lang).format(what=what)
                 r2, b2 = await _postprocess_reply(f"{line}\n<search>{cmem.block_json(follow[0])}</search>", named, today, trip, lang, True)
                 if b2:
                     reply, block = r2, b2

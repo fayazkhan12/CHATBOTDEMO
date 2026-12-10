@@ -315,7 +315,25 @@ async def cancel_quote(booking_id: str, user=Depends(_user)):
 async def cancel_seats(booking_id: str, body: CancelIn, request: Request, user=Depends(_user)):
     _deps["rate_limit"](f"bus-cancel:{_deps['client_ip'](request)}", 10, 60)
     booking = await _owned(booking_id, user)
-    seats = list(dict.fromkeys(s.strip() for s in body.seats))
+    return await cancel_booking_seats(booking, list(dict.fromkeys(s.strip() for s in body.seats)))
+
+
+async def user_bus_bookings(user_id: str, limit: int = 5) -> List[Dict[str, Any]]:
+    """The visitor's ticketed bus bookings, the next departure first (past ones last)."""
+    cur = _db().bookings.find({"user_id": user_id, "service": "bus", "bus.ticket": {"$exists": True}}, {"_id": 0})
+    rows = [b async for b in cur]
+    now = _now()
+    def key(b):
+        dep = _departure(b)
+        return (0 if dep and dep > now else 1, abs((dep - now).total_seconds()) if dep else 1e12)
+    return sorted(rows, key=key)[:limit]
+
+
+def quote_for(booking: Dict[str, Any], seats: Optional[List[str]] = None) -> Dict[str, Any]:
+    return _quote(booking, seats)
+
+
+async def cancel_booking_seats(booking: Dict[str, Any], seats: List[str]) -> Dict[str, Any]:
     q = _quote(booking, seats)
     bus = booking["bus"]
     cancellation = {

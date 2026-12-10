@@ -214,6 +214,12 @@ def clean_search(raw: Any) -> Optional[Dict[str, Any]]:
             out["travellers"] = n
     except (TypeError, ValueError):
         pass
+    if service == "buses":           # the bus filters of the search (bus_filters.py)
+        try:
+            import bus_filters as _bf
+        except ImportError:
+            from backend import bus_filters as _bf
+        out.update(_bf.clean(raw))
     if service == "hotels":          # rooms and children of a hotel search (travellers = the adults)
         occ = occupancy(raw)
         if occ:
@@ -949,6 +955,21 @@ FIXED = {
         "en": "Buses from {from_} to {to} are not available with our bus partner right now, on any date.{cities}",
         "hinglish": "{from_} se {to} route abhi hamare bus partner ke paas available nahi hai, kisi bhi date pe nahi.{cities}",
         "hi": "{from_} से {to} का रूट अभी हमारे बस पार्टनर के पास उपलब्ध नहीं है, किसी भी तारीख़ पर नहीं।{cities}",
+    },
+    "bus_filters_off": {
+        "en": "Filters removed, showing all buses again.",
+        "hinglish": "Filter hata diye, ab saari buses dikh rahi hain.",
+        "hi": "फ़िल्टर हटा दिए, अब सारी बसें दिख रही हैं।",
+    },
+    "bus_filters_on": {
+        "en": "Sure, buses: {what}.",
+        "hinglish": "Theek hai, buses: {what}.",
+        "hi": "ठीक है, बसें: {what}।",
+    },
+    "buses_nomatch": {
+        "en": "No bus matches {what}, so here are all the buses on this route.",
+        "hinglish": "{what} wali koi bus nahi mili, isliye is route ki saari buses dikha raha hoon.",
+        "hi": "{what} वाली कोई बस नहीं मिली, इसलिए इस रूट की सारी बसें दिखा रहा हूँ।",
     },
     "buses_gone": {
         "en": "All of today's buses on this route have already left. Shall I check tomorrow?",

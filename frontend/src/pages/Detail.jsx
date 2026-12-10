@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { useVoiceDock, markVoiceFlow, takeReserveFlow } from "../lib/useVoiceDock";
+import { createBusGuide } from "../lib/busvoice";
 import { isReserveIntent, isBackIntent } from "../lib/voicecmd";
 import { ArrowLeft, Car, Check, Clock3, Hotel, MapPin, Star, Users, CalendarDays } from "lucide-react";
 import { toast } from "sonner";
@@ -269,10 +270,36 @@ export default function Detail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item, liveState]);
 
+  // a live bus by voice: seats -> boarding / dropping -> a traveller per seat -> email / mobile -> book (lib/busvoice.js)
+  const bookRef = useRef(null);
+  bookRef.current = book;
+  const busGuideRef = useRef(null);
+  const busLive = useRef({});
+  busLive.current = {
+    seats: bus && Array.isArray(bus.seats) ? bus.seats : [], need: Math.max(1, Math.min(6, Number(item && item.guests) || 1)),
+    picked: seatPick, boarding: (bus && bus.boarding) || [], dropping: (bus && bus.dropping) || [], boardId, dropId, pax,
+    contact: { email: paxContact.email, phone: paxContact.phone }, userEmail: user && user.email,
+    total: seatPick.reduce((a, n) => a + (Number(((bus && bus.seats) || []).find((x) => x.name === n)?.fare) || 0), 0),
+  };
+  if (!busGuideRef.current) {
+    busGuideRef.current = createBusGuide(() => busLive.current, {
+      setSeats: (names) => setSeatPick(names),
+      setBoard: (id) => setBoardId(id),
+      setDrop: (id) => setDropId(id),
+      setPax: (seat, fields) => setPax((all) => ({ ...all, [seat]: { ...(all[seat] || {}), ...fields } })),
+      setContact: (fields) => setPaxContact((c) => ({ ...c, ...fields })),
+      book: () => { markVoiceFlow(); bookRef.current && bookRef.current(); },
+      back: () => goBack(),
+    });
+  }
+  const busVoice = !!liveBusRef(item) && busState === "ready";
+
   useVoiceDock({
-    maxTurns: 5,
-    onStart: () => ({ say: "Want me to reserve this one? Just say reserve now, or say back to see the other options.", listen: true }),
+    maxTurns: busVoice ? 30 : 5,
+    onStart: () => (busVoice ? busGuideRef.current.start()
+      : { say: "Want me to reserve this one? Just say reserve now, or say back to see the other options.", listen: true }),
     onText: (said) => {
+      if (busVoice) return busGuideRef.current.handle(said);
       if (isBackIntent(said)) { goBack(); return { listen: false }; }
       if (isReserveIntent(said)) { markVoiceFlow(); book(); return { say: "Alright, reserving it for you.", listen: false }; }
       return { say: "Sorry, I didn't get that. Say reserve now, or back.", listen: true };

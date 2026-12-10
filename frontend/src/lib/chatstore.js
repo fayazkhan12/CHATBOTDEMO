@@ -151,6 +151,18 @@ export function extractSearchIntent(text) {
 }
 
 // The hotel filters of a chat search, as /travel/search takes them (the server checks every value again).
+// The bus filters of a chat search, as /travel/search takes them (the server checks every value again; bus_filters.py).
+const BUS_KEYS = ["bus_ac", "bus_berth", "bus_dep_from", "bus_dep_to", "bus_fare_min", "bus_fare_max", "bus_operator", "bus_board", "bus_drop", "bus_free_cancel", "bus_order"];
+function busFilters(intent) {
+  const out = {};
+  for (const k of BUS_KEYS) {
+    const v = intent[k];
+    if (v === undefined || v === null || v === "") continue;
+    out[k] = typeof v === "string" ? v.slice(0, 40) : v;
+  }
+  return out;
+}
+
 function hotelFilters(intent) {
   const out = {};
   if (Array.isArray(intent.stars) && intent.stars.length) out.stars = intent.stars.map(Number).filter((n) => n >= 1 && n <= 5);
@@ -165,10 +177,11 @@ function hotelFilters(intent) {
   return out;
 }
 
+const authToken = () => { try { return localStorage.getItem("dw_token") || ""; } catch (e) { return ""; } };
 const STREAM_IDLE_MS = 45000;   // the chat reply stream: longest silence before giving up
 const SEARCH_TIMEOUT_MS = 150000; // a live search: the server's own worst case is about two minutes (slow company server + retries)
 
-const KEEP_KEYS = ["service", "origin", "destination", "destination_id", "start_date", "end_date", "travellers", "rooms", "children", "child_ages", "budget_tier", "budget", "budget_min", "area", "lat", "lng", "near_label", "stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "min_review", "order", "pickup", "drop", "vehicle", "when", "items"];
+const KEEP_KEYS = ["service", "origin", "destination", "destination_id", "start_date", "end_date", "travellers", "rooms", "children", "child_ages", "budget_tier", "budget", "budget_min", "area", "lat", "lng", "near_label", "stars", "free_cancel", "breakfast", "property", "amenities", "hotel_name", "min_review", "order", "bus_ac", "bus_berth", "bus_dep_from", "bus_dep_to", "bus_fare_min", "bus_fare_max", "bus_operator", "bus_board", "bus_drop", "bus_free_cancel", "bus_order", "pickup", "drop", "vehicle", "when", "items"];
 const plainIntent = (intent) => Object.fromEntries(KEEP_KEYS.filter((k) => intent[k] !== undefined && intent[k] !== null && intent[k] !== "").map((k) => [k, intent[k]]));
 
 function historyForServer(messages) {
@@ -289,7 +302,7 @@ export async function runSearch(intent, replyId) {
       ...(intent.destination_id ? { destination_id: intent.destination_id } : {}),
       start_date: intent.start_date,
       end_date: intent.service === "buses" ? intent.start_date : (intent.end_date || intent.start_date),   // a bus is one way
-      travellers: Number(intent.travellers || 2),
+      travellers: Number(intent.travellers || (intent.service === "buses" ? 1 : 2)),   // a bus: one seat unless more were named
       ...(intent.service === "hotels" && Number(intent.rooms) > 1 ? { rooms: Number(intent.rooms) } : {}),
       ...(intent.service === "hotels" && Number(intent.children) > 0 && Array.isArray(intent.child_ages) && intent.child_ages.length === Number(intent.children)
         ? { children: Number(intent.children), child_ages: intent.child_ages.map(Number) } : {}),
@@ -300,6 +313,7 @@ export async function runSearch(intent, replyId) {
       ...(intent.service === "hotels" && intent.lat != null && intent.lng != null && !intent.area
         ? { lat: Number(intent.lat), lng: Number(intent.lng), ...(intent.near_label ? { near_label: String(intent.near_label).slice(0, 60) } : {}) } : {}),
       ...(intent.service === "hotels" ? hotelFilters(intent) : {}),
+      ...(intent.service === "buses" ? busFilters(intent) : {}),
       lang,                                      // the notes the server writes come in the chat's language
     };
     const { data } = await http.post("/travel/search", body, { timeout: SEARCH_TIMEOUT_MS });
@@ -454,7 +468,9 @@ export async function sendMessage(text, { userName = null, voice = null, onReply
     const resp = await fetch(`${API}/chat/stream`, {
       method: "POST",
       ...(ctl ? { signal: ctl.signal } : {}),
-      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      // the visitor's login, so the chat can show and cancel their own bus ticket ("meri ticket dikhao")
+      headers: { "Content-Type": "application/json", ...(authToken() ? { Authorization: `Bearer ${authToken()}` } : {}) },
       body: JSON.stringify({
         message: t,
         language: "auto",

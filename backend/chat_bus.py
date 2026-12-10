@@ -11,9 +11,9 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 try:
-    from chat_rooms import _pick
+    from chat_rooms import _pick, _ORDINALS
 except ImportError:  # started from the repo root
-    from backend.chat_rooms import _pick
+    from backend.chat_rooms import _pick, _ORDINALS
 
 _TOPICS = [
     ("cancel", re.compile(r"cancel|refund|cancellation|radd|रद्द|कैंसिल|रिफंड", re.I)),
@@ -116,3 +116,66 @@ def bus_reply(row: Dict[str, Any], topic: str, details: Optional[Dict[str, Any]]
                                     low=_line("low", lang).format(f=f"{round(low):,}") if low else ""),
         _line("tail", lang),
     ])
+
+
+# ---- two buses side by side: "pehli aur dusri compare karo", "Hans vs VRL", "dono me kaun si behtar hai"
+_COMPARE = re.compile(r"compare|mukabla|muqabla|\bvs\b|versus|farak|fark|difference|kaun\s*s[ie]\s*(?:behtar|achhi|acchi|better|sahi)|"
+                      r"which\s*(?:one\s*)?is\s*better|तुलना|फ़र्क|फर्क", re.I)
+
+
+def compare_request(results: Optional[Dict[str, Any]], text: str) -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
+    if not results or results.get("service") != "buses" or len(results.get("items") or []) < 2:
+        return None
+    t = str(text or "")
+    if not _COMPARE.search(t):
+        return None
+    items = results["items"]
+    picked: List[Dict[str, Any]] = []
+    for n, rx in _ORDINALS:
+        for m in re.finditer(rf"(?<![a-z])(?:{rx})(?![a-z])", t, re.I):
+            row = items[-1] if n == -1 else next((it for it in items if it.get("n") == n), None)
+            if row and row not in picked:
+                picked.append((m.start(), row))
+    picked = [r for _, r in sorted(picked, key=lambda x: x[0])] if picked and isinstance(picked[0], tuple) else picked
+    if len(picked) < 2:
+        low = t.lower()
+        for it in items:
+            words = [w for w in re.findall(r"[a-z0-9]+", str(it.get("title", "")).lower()) if len(w) >= 3 and w not in ("travels", "tours", "bus")]
+            if any(re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", low) for w in words) and it not in picked:
+                picked.append(it)
+    if len(picked) < 2 and re.search(r"\bdono\b|\bboth\b|\bthe two\b", t, re.I):
+        picked = items[:2]
+    return (picked[0], picked[1]) if len(picked) >= 2 else None
+
+
+def _mins(extra: str) -> Optional[int]:
+    m = re.search(r"(\d+)h\s*(\d+)m", extra or "")
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+def compare_reply(a: Dict[str, Any], b: Dict[str, Any], lang: str = "en") -> str:
+    lang = lang if lang in ("en", "hinglish", "hi") else "en"
+    def one(r):
+        bits = [str(r.get("title") or "Bus")]
+        if r.get("extra"):
+            bits.append(str(r["extra"]))
+        if r.get("meta"):
+            bits.append(", ".join(r["meta"]))
+        if r.get("price"):
+            bits.append(f"₹{int(r['price']):,}")
+        return ": ".join([bits[0], " · ".join(bits[1:])]) if len(bits) > 1 else bits[0]
+    out = [f"1) {one(a)}.", f"2) {one(b)}."]
+    pa, pb = a.get("price"), b.get("price")
+    if pa and pb and pa != pb:
+        cheap, diff = (a, pb - pa) if pa < pb else (b, pa - pb)
+        out.append({"en": f"{cheap.get('title')} is ₹{int(diff):,} cheaper.", "hinglish": f"{cheap.get('title')} ₹{int(diff):,} sasti hai.",
+                    "hi": f"{cheap.get('title')} ₹{int(diff):,} सस्ती है।"}[lang])
+    ma, mb = _mins(a.get("extra", "")), _mins(b.get("extra", ""))
+    if ma and mb and ma != mb:
+        fast, d = (a, mb - ma) if ma < mb else (b, ma - mb)
+        dd = f"{d // 60}h {d % 60:02d}m" if d >= 60 else f"{d} min"
+        out.append({"en": f"{fast.get('title')} gets there {dd} sooner.", "hinglish": f"{fast.get('title')} {dd} jaldi pahunchati hai.",
+                    "hi": f"{fast.get('title')} {dd} जल्दी पहुँचाती है।"}[lang])
+    out.append({"en": "Tap View on a card to see its seats.", "hinglish": "Seats dekhne ke liye card pe View dabao.",
+                "hi": "सीटें देखने के लिए कार्ड पर View दबाइए।"}[lang])
+    return " ".join(out)
