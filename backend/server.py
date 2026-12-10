@@ -2450,6 +2450,8 @@ async def _fix_search_block(raw: Any, user_text: str, today: date, trip: Optiona
         same_dates = bool(trip) and trip.get("start_date") == start.isoformat() and trip.get("end_date") == end.isoformat()
         if stay == 1 and not nights_ok and not same_dates:
             return None, "no_nights"        # one night is what the model assumed: nobody said so
+    elif service == "buses":
+        end = start                                  # a bus is one way: the travel day only
     else:
         if not end or end <= start:
             end = start + timedelta(days=1)
