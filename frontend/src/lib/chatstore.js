@@ -24,8 +24,18 @@ const STORAGE_BUDGET = 1_400_000;         // characters of result cards kept in 
 export const GREETING = {
   id: "greet",
   role: "assistant",
-  text: "Hi! I am DestinoWay, your travel concierge. Hotels, flights, buses, rides or groceries: what do you need? You can talk to me in any language.",
+  text: "Namaste! I am DestinoWay, your travel concierge for hotels, flights, buses, rides and groceries. Which language would you like to talk in? Pick one below, or just start talking in any language.",
 };
+
+// The language the visitor picked at the start ("en", "hi", "hinglish", "mr", "ta"...). Replies follow the language of each
+// message; the pick decides only when a message does not show its language ("Jaipur", "2", "yes").
+const CHAT_LANG_KEY = "dw_chat_lang";
+export function getChatLang() {
+  try { return window.localStorage.getItem(CHAT_LANG_KEY) || ""; } catch (e) { return ""; }
+}
+export function setChatLang(code) {
+  try { window.localStorage.setItem(CHAT_LANG_KEY, code || ""); } catch (e) { /* ignore */ }
+}
 
 const fresh = (owner = "guest") => ({ owner, messages: [GREETING], trip: null, selection: null, updatedAt: 0, sending: false });
 
@@ -473,7 +483,7 @@ export async function sendMessage(text, { userName = null, voice = null, onReply
       headers: { "Content-Type": "application/json", ...(authToken() ? { Authorization: `Bearer ${authToken()}` } : {}) },
       body: JSON.stringify({
         message: t,
-        language: "auto",
+        language: getChatLang() || "auto",
         history,
         context: {
           user: userName || null,

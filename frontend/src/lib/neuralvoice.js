@@ -13,13 +13,10 @@ const MODE_KEY = "dw_voice_mode";
 export function getVoiceGender() { return "female"; }
 export function setVoiceGender() { /* one voice only */ }
 
-// "natural": the speech model (the best sound, but a few seconds to make each sentence); "quick": the device's own voice at once.
-export function getVoiceMode() {
-  try { return window.localStorage.getItem(MODE_KEY) === "quick" ? "quick" : "natural"; } catch (e) { return "natural"; }
-}
-export function setVoiceMode(m) {
-  try { window.localStorage.setItem(MODE_KEY, m === "quick" ? "quick" : "natural"); } catch (e) { /* ignore */ }
-}
+// One voice and one accent for the whole chat: always the natural voice. (The old "quick" device-voice mode changed the accent,
+// so it is gone; the device voice only stands in when the natural voice can not answer at all.)
+export function getVoiceMode() { return "natural"; }
+export function setVoiceMode() { /* one voice only */ }
 
 function pause(ms) { state.until = Math.max(state.until, Date.now() + ms); }
 

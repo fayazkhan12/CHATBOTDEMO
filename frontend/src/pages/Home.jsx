@@ -3,14 +3,29 @@ import { createVoiceEngine, VOICE_LANGS, shouldSendUtterance, describeStop, pick
 import { resolvePick, hasPickIntent, isStrongReserve } from "../lib/voicecmd";
 import { markVoiceFlow } from "../lib/voicedock";
 import { useNavigate } from "react-router-dom";
-import { Mic, Send, Sparkles, Plane, Hotel, BusFront, Car, Volume2, VolumeX, ArrowRight, RotateCcw, Bike, MapPin, Zap, ShoppingBag } from "lucide-react";
+import { Mic, Send, Sparkles, Plane, Hotel, BusFront, Car, Volume2, VolumeX, ArrowRight, RotateCcw, Bike, MapPin, ShoppingBag } from "lucide-react";
 import { toast } from "sonner";
 import { http } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { useChat, sendMessage, loadMore as storeLoadMore, retrySearch, clearChat, undoClear, setOwner, noteSelection, selectionFromItem, visibleCards } from "../lib/chatstore";
+import { useChat, setMessages, getChatLang, setChatLang, sendMessage, loadMore as storeLoadMore, retrySearch, clearChat, undoClear, setOwner, noteSelection, selectionFromItem, visibleCards } from "../lib/chatstore";
 import { rideUrl } from "../lib/rides";
 import { perNightLine, stayLabel, money, clockTime } from "../lib/format";
-import { speak, stopSpeaking as cancelSpeech, unlockAudio, playThinkingCue, prefetchCues, getVoiceGender, getVoiceMode, setVoiceMode } from "../lib/tts";
+import { speak, stopSpeaking as cancelSpeech, unlockAudio, playThinkingCue, prefetchCues, getVoiceGender } from "../lib/tts";
+
+// The language picked at the start: what the mic listens for (voice) and the line the assistant answers with.
+const LANG_PICKS = [
+  { code: "en", voice: "en-IN", label: "English", line: "Great, let's talk in English. Where would you like to go? Hotels, flights, buses, rides or groceries?" },
+  { code: "hi", voice: "hi-IN", label: "\u0939\u093f\u0928\u094d\u0926\u0940", line: "\u0920\u0940\u0915 \u0939\u0948, \u0939\u093f\u0928\u094d\u0926\u0940 \u092e\u0947\u0902 \u092c\u093e\u0924 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902\u0964 \u092c\u0924\u093e\u0907\u090f, \u0915\u0939\u093e\u0901 \u091c\u093e\u0928\u093e \u0939\u0948? \u0939\u094b\u091f\u0932, \u092b\u094d\u0932\u093e\u0907\u091f, \u092c\u0938, \u0915\u0948\u092c \u092f\u093e \u0917\u094d\u0930\u0949\u0938\u0930\u0940?" },
+  { code: "hinglish", voice: "en-IN", label: "Hinglish", line: "Theek hai, Hinglish mein baat karte hain. Bataiye, kahan jaana hai? Hotel, flight, bus, cab ya grocery?" },
+  { code: "mr", voice: "mr-IN", label: "\u092e\u0930\u093e\u0920\u0940", line: "ठीक आहे, मराठीत बोलूया. सांगा, कुठे जायचं आहे? हॉटेल, फ्लाइट, बस, कॅब की किराणा?" },
+  { code: "bn", voice: "bn-IN", label: "বাংলা", line: "ঠিক আছে, বাংলায় কথা বলি। বলুন, কোথায় যেতে চান? হোটেল, ফ্লাইট, বাস, ক্যাব না মুদিখানা?" },
+  { code: "ta", voice: "ta-IN", label: "தமிழ்", line: "சரி, தமிழில் பேசலாம். எங்கே போக வேண்டும்? ஹோட்டல், விமானம், பஸ், கேப் அல்லது மளிகை?" },
+  { code: "te", voice: "te-IN", label: "తెలుగు", line: "సరే, తెలుగులో మాట్లాడుకుందాం. ఎక్కడికి వెళ్ళాలి? హోటల్, ఫ్లైట్, బస్, క్యాబ్ లేదా కిరాణా?" },
+  { code: "gu", voice: "gu-IN", label: "ગુજરાતી", line: "સારું, ગુજરાતીમાં વાત કરીએ. કહો, ક્યાં જવું છે? હોટેલ, ફ્લાઇટ, બસ, કેબ કે કરિયાણું?" },
+  { code: "pa", voice: "pa-IN", label: "ਪੰਜਾਬੀ", line: "ਠੀਕ ਹੈ, ਪੰਜਾਬੀ ਵਿੱਚ ਗੱਲ ਕਰਦੇ ਹਾਂ। ਦੱਸੋ, ਕਿੱਥੇ ਜਾਣਾ ਹੈ? ਹੋਟਲ, ਫਲਾਈਟ, ਬੱਸ, ਕੈਬ ਜਾਂ ਕਰਿਆਨਾ?" },
+  { code: "kn", voice: "kn-IN", label: "ಕನ್ನಡ", line: "ಸರಿ, ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡೋಣ. ಹೇಳಿ, ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು? ಹೋಟೆಲ್, ಫ್ಲೈಟ್, ಬಸ್, ಕ್ಯಾಬ್ ಅಥವಾ ದಿನಸಿ?" },
+  { code: "ml", voice: "ml-IN", label: "മലയാളം", line: "ശരി, മലയാളത്തിൽ സംസാരിക്കാം. പറയൂ, എവിടേക്കാണ് പോകേണ്ടത്? ഹോട്ടൽ, ഫ്ലൈറ്റ്, ബസ്, ക്യാബ് അല്ലെങ്കിൽ പലചരക്ക്?" },
+];
 
 // Labels under the result cards, in the language the user wrote in
 const LABELS = {
@@ -237,7 +252,6 @@ export default function Home() {
   const [speakingReply, setSpeakingReply] = useState(false);
   const [voiceOutput, setVoiceOutput] = useState(true);
   const [engine, setEngine] = useState("");                      // which voice spoke last: "natural" | "device"
-  const [voiceMode, setMode] = useState(getVoiceMode);             // "natural" (best sound, a few seconds per sentence) | "quick" (the device's voice at once)
   const endRef = useRef(null);
   const firstScroll = useRef(true);
   const voiceModeRef = useRef(false); // true for current send if invoked via mic
@@ -438,17 +452,23 @@ export default function Home() {
     setSpeakingReply(false);
   };
 
-  // Natural: sounds like a person, but each sentence takes a few seconds to make. Quick: the device's own voice, at once.
-  const switchMode = () => {
-    const m = voiceMode === "natural" ? "quick" : "natural";
-    setVoiceMode(m);
-    setMode(m);
-    setEngine("");
-    unlockAudio();
-    toast(m === "quick" ? "Quick voice: your device's own voice, no waiting." : "Natural voice: sounds like a person, takes a few seconds for each reply.", { duration: 3500 });
+  const [chatLang, setChatLangState] = useState(getChatLang);
+  // the visitor picks a language: the mic listens for it, and the answer (on screen and spoken) is in it
+  const pickLanguage = (pick) => {
+    setChatLang(pick.code);
+    setChatLangState(pick.code);
+    changeVoiceLang(pick.voice);
+    setMessages((list) => [...list, { id: `lang-${Date.now()}`, role: "assistant", text: pick.line }]);
+    if (voiceOutput) {
+      unlockAudio();
+      setSpeakingReply(true);
+      speak(pick.line, { preferred: pick.voice, gender: getVoiceGender(), onStart: (kind) => setEngine(kind), onEnd: () => setSpeakingReply(false) });
+    }
   };
 
-  const showStarters = messages.length <= 1;
+  const pickedOnly = messages.length === 2 && String(messages[1].id || "").startsWith("lang-");
+  const showStarters = messages.length <= 1 || pickedOnly;
+  const showLangs = messages.length <= 1;
 
   return (
     <div className="agent-page" data-testid="agent-page">
@@ -468,18 +488,6 @@ export default function Home() {
           {messages.length > 1 && (
             <button className="icon-btn" onClick={newChat} title="Start a new chat" data-testid="new-chat">
               <RotateCcw size={15}/> <span className="new-chat-label">New chat</span>
-            </button>
-          )}
-          {voiceOutput && (
-            <button
-              className={voiceMode === "quick" ? "icon-btn primary" : "icon-btn"}
-              title={voiceMode === "quick" ? "Quick voice (tap for the natural voice)" : "Natural voice (tap for the quick voice)"}
-              aria-pressed={voiceMode === "quick"}
-              aria-label="Quick voice"
-              onClick={switchMode}
-              data-testid="voice-mode"
-            >
-              <Zap size={16}/>
             </button>
           )}
           <button
@@ -502,6 +510,19 @@ export default function Home() {
         ))}
         <div ref={endRef}/>
       </div>
+
+      {showLangs && (
+        <div className="agent-starters lang-picks" data-testid="lang-picks">
+          <div className="starter-label">Choose your language</div>
+          <div className="starter-chips">
+            {LANG_PICKS.map((l) => (
+              <button key={l.code} onClick={() => pickLanguage(l)} aria-pressed={chatLang === l.code} data-testid={`lang-${l.code}`}>
+                {l.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {showStarters && (
         <div className="agent-starters">

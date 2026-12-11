@@ -15,7 +15,7 @@ Settings (all optional, environment variables):
     TTS_ENABLED=0            switch the natural voice off
     TTS_MODEL                the speech model (default gemini-3.1-flash-tts-preview)
     TTS_FALLBACK_MODELS      comma separated models to try when the first one is not found
-    TTS_VOICE_FEMALE / TTS_VOICE_MALE   Gemini voice names (default Sulafat / Achird)
+    TTS_VOICE_FEMALE / TTS_VOICE_MALE   Gemini voice names (default Kore / Achird)
     TTS_RATE_PER_MIN         requests per visitor per minute (default 90)
     TTS_HOURLY_CHARS         characters synthesised per hour for the whole site (default 150000)
     TTS_CONCURRENCY          how many sentences are synthesised at the same time (default 3)
@@ -45,7 +45,7 @@ router = APIRouter(prefix="/api/voice")
 
 DEFAULT_MODEL = "gemini-3.1-flash-tts-preview"
 DEFAULT_FALLBACK = "gemini-2.5-flash-preview-tts"
-VOICES = {"female": ("TTS_VOICE_FEMALE", "Sulafat"), "male": ("TTS_VOICE_MALE", "Achird")}
+VOICES = {"female": ("TTS_VOICE_FEMALE", "Kore"), "male": ("TTS_VOICE_MALE", "Achird")}
 MAX_CHARS = 450          # one request is one sentence or two; the website cuts longer replies into pieces
 
 _get_client: Callable[[], Any] = lambda: None
@@ -130,7 +130,8 @@ def text_language(text: str, hint: str = "") -> Tuple[str, str]:
     return "en", "English"
 
 
-_TONE = "in a warm, friendly, relaxed voice, like a helpful person chatting on the phone, with natural rhythm and small pauses"
+_TONE = ("in a bold, clear, confident voice with crisp pronunciation, like a real professional woman helping a customer on the phone: "
+         "warm but firm, at a steady pace, every word easy to understand, with natural small pauses")
 # One speaker for the whole chat: the same young Indian woman, with the same accent, whatever the language of the sentence.
 _SPEAKER = "as the same young Indian woman with a neutral North Indian accent that never changes"
 
@@ -143,7 +144,7 @@ def directive(code: str, name: str) -> str:
         return f"Say this in Indian English {_SPEAKER}, {_TONE}"
     if code in ("hi", "mr"):
         return f"Say this in natural, fluent {name} {_SPEAKER}, {_TONE}"
-    return f"Say this in natural, fluent {name} as the same young Indian woman, {_TONE}"
+    return f"Say this in natural, fluent {name} {_SPEAKER}, {_TONE}"
 
 
 _TAG = re.compile(r"<[^>]*>")

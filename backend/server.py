@@ -2600,13 +2600,28 @@ def _detect_lang(text: str) -> Optional[str]:
     return "English"
 
 
-def _language_directive(current: str, previous: List[str]) -> str:
+# The language the visitor picked at the start of the chat (the website sends it as `language`).
+_PICKED_LANG = {
+    "en": "English", "hi": "Hindi (Devanagari script)", "hinglish": "Hinglish (Hindi written in Roman letters)",
+    "mr": "Marathi (Devanagari script)", "bn": "Bengali script", "pa": "Gurmukhi/Punjabi script", "gu": "Gujarati script",
+    "ta": "Tamil script", "te": "Telugu script", "kn": "Kannada script", "ml": "Malayalam script",
+}
+
+
+def _language_directive(current: str, previous: List[str], picked: str = "") -> str:
+    """The language of the reply: the language of this message; if it does not show one ("Jaipur", "2"), the last message that
+    did; if none did, the language the visitor picked at the start. A visitor who switches language is followed at once."""
+    chosen = _PICKED_LANG.get(str(picked or "").strip().lower(), "")
     lang = _detect_lang(current)
     if not lang:
         for prev in reversed(previous[-6:]):
             lang = _detect_lang(prev)
             if lang:
                 break
+    if not lang:
+        lang = chosen
+    if lang == "Hindi (Devanagari script)" and chosen.startswith("Marathi"):
+        lang = chosen          # Marathi and Hindi share a script
     if not lang:
         return ""
     return (
@@ -3108,7 +3123,7 @@ async def chat_stream(req: ChatRequest, request: Request):
                 hint = _dest_hint(await _akbar_destinations(user_text.split(",")[0][:40]))
             except Exception:
                 pass
-        hint += _language_directive(user_text, history_users)
+        hint += _language_directive(user_text, history_users, req.language)
         # a visitor who talks (the website sends context.voice = "female" | "male") gets a reply written to be heard
         spoken_by = (req.context or {}).get("voice") if isinstance(req.context, dict) else None
         voice_rules = _voice_style("male" if spoken_by == "male" else "female") if spoken_by else ""
