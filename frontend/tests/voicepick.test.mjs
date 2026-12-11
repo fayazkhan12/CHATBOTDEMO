@@ -1,5 +1,5 @@
 // node tests/voicepick.test.mjs : the device voice is a woman's whenever the device has one
-import { pickVoice, voiceGender } from "../src/lib/tts.js";
+import { pickVoice, voiceGender, steadyVoice, resetSteadyVoice } from "../src/lib/tts.js";
 let fails = 0;
 const eq = (got, want, what) => { if (got !== want) { fails++; console.log("FAIL", what, "got", got, "want", want); } };
 const V = (name, lang, localService = true) => ({ name, lang, voiceURI: name, localService });
@@ -20,4 +20,15 @@ eq(pickVoice(android, "hi-IN").name, "Hindi India", "unknown name ok");
 eq(voiceGender(V("Google UK English Male", "en-GB")), "male", "male word");
 eq(voiceGender(V("Samantha", "en-US")), "female", "apple");
 eq(pickVoice([], "en-IN"), null, "no voices");
+// one voice for English, Hinglish and Hindi: a Hindi woman's voice first, never a British one while an Indian one exists
+resetSteadyVoice();
+eq(steadyVoice(chrome).name, "Google हिन्दी", "chrome steady = hindi female");
+resetSteadyVoice();
+eq(steadyVoice(windows).name, "Microsoft Kalpana - Hindi (India)", "windows steady");
+resetSteadyVoice();
+const noHindi = [V("Google UK English Female", "en-GB"), V("Microsoft Heera - English (India)", "en-IN")];
+eq(steadyVoice(noHindi).name, "Microsoft Heera - English (India)", "indian before british");
+eq(steadyVoice([...noHindi, V("Google हिन्दी", "hi-IN")]).name, "Microsoft Heera - English (India)", "kept once chosen");
+resetSteadyVoice();
+eq(steadyVoice([V("Samantha", "en-US"), V("Daniel", "en-GB")]).name, "Samantha", "nothing indian: a woman");
 console.log(fails ? `FAILS ${fails}` : "FAILS 0");

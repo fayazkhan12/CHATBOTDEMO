@@ -98,6 +98,26 @@ export function pickVoice(voices, ...tags) {
   return found.find((v) => voiceGender(v) !== "male") || found[0] || null;
 }
 
+// The one device voice for English, Hinglish and Hindi, chosen once and then kept, so the accent never changes in a chat.
+// A Hindi woman's voice comes first: it reads Hindi and English words alike, with the same Indian accent. Then an Indian
+// English woman's voice. A British or American voice only when the device has nothing Indian.
+let steadyPick = null;
+export function steadyVoice(voices) {
+  const list = Array.isArray(voices) ? voices : [];
+  if (steadyPick && list.some((v) => v.name === steadyPick.name && v.lang === steadyPick.lang)) return steadyPick;
+  const of = (tag, gender) => {
+    const want = norm(tag);
+    const group = list.filter((v) => (want.includes("-") ? norm(v.lang) === want : norm(v.lang).split("-")[0] === want)
+      && (gender === undefined || voiceGender(v) === gender));
+    return group.length ? [...group].sort((a, b) => rank(a) - rank(b))[0] : null;
+  };
+  const pick = of("hi-IN", "female") || of("en-IN", "female") || of("hi-IN", "") || of("en-IN", "")
+    || of("en", "female") || of("hi-IN") || of("en-IN") || of("en") || null;
+  if (pick) steadyPick = pick;
+  return pick;
+}
+export function resetSteadyVoice() { steadyPick = null; }
+
 export function canSpeak() {
   return typeof window !== "undefined" && "speechSynthesis" in window && typeof window.SpeechSynthesisUtterance !== "undefined";
 }
@@ -119,9 +139,10 @@ function runDevice(chunks, lang, preferred, me, finish, started) {
   const synth = window.speechSynthesis;
   let voices = [];
   try { voices = synth.getVoices() || []; } catch (e) { voices = []; }
-  const voice = lang.base === "en"
-    ? pickVoice(voices, "en-IN", "en-GB", "en-US", "en")
-    : pickVoice(voices, lang.tag, lang.base);
+  const steady = steadyVoice(voices);
+  const voice = (lang.base === "en" || (lang.base === "hi" && steady && /^hi/i.test(steady.lang)))
+    ? steady                                       // English, Hinglish and Hindi: the same voice, the same accent, every time
+    : pickVoice(voices, lang.tag, lang.base);      // Tamil, Bengali...: only a voice of that language can read the script
   if (lang.base !== "en" && voices.length && !voice) { finish(false); return false; }   // no voice for this language on this device
   let i = 0;
   const next = () => {
@@ -177,8 +198,13 @@ function runNatural(chunks, lang, preferred, who, me, finish, started) {
     if (i >= chunks.length) { finish(true); return; }
     ensure(i + 1);
     ensure(i + 2);
-    const clip = await ensure(i);
+    let clip = await ensure(i);
     if (me.dead) return;
+    // the reply already started in the natural voice: one more try before another voice takes over halfway through the answer
+    if (!clip && i > 0 && naturalVoiceAvailable()) {
+      clip = await fetchClip(chunks[i], { lang: preferred || lang.tag, gender: who, timeoutMs: 12000, signal: me.ctrl ? me.ctrl.signal : undefined });
+      if (me.dead) return;
+    }
     if (!clip) { device(i); return; }
     await waitForCue();
     if (me.dead) return;

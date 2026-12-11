@@ -131,15 +131,19 @@ def text_language(text: str, hint: str = "") -> Tuple[str, str]:
 
 
 _TONE = "in a warm, friendly, relaxed voice, like a helpful person chatting on the phone, with natural rhythm and small pauses"
+# One speaker for the whole chat: the same young Indian woman, with the same accent, whatever the language of the sentence.
+_SPEAKER = "as the same young Indian woman with a neutral North Indian accent that never changes"
 
 
 def directive(code: str, name: str) -> str:
     """The style line in front of the text, in the 'Say ...: text' form the speech models are built for."""
     if code == "hinglish":
-        return f"Say this in natural Hinglish, pronouncing the Hindi words the way a native Hindi speaker does, {_TONE}"
+        return f"Say this in natural Hinglish {_SPEAKER}, pronouncing the Hindi words the way a native Hindi speaker does, {_TONE}"
     if code == "en":
-        return f"Say this in a natural Indian English accent, {_TONE}"
-    return f"Say this in natural, fluent {name}, {_TONE}"
+        return f"Say this in Indian English {_SPEAKER}, {_TONE}"
+    if code in ("hi", "mr"):
+        return f"Say this in natural, fluent {name} {_SPEAKER}, {_TONE}"
+    return f"Say this in natural, fluent {name} as the same young Indian woman, {_TONE}"
 
 
 _TAG = re.compile(r"<[^>]*>")
