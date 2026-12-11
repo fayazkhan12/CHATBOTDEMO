@@ -262,6 +262,34 @@ def _departure(booking: Dict[str, Any]) -> Optional[datetime]:
         return None
 
 
+def hour_rules(rules: List[Dict[str, Any]], departure: Optional[datetime]) -> List[Dict[str, Any]]:
+    """Rules given as clock times ("Before 2026-12-11 13:00") -> hours before departure, like the others. A booking saved before
+    11 Dec has such a rule read as hours (from_h 2026): it is read again from its label here."""
+    out = []
+    for r in rules or []:
+        stamps = r.get("at") or [f"{d}T{int(h):02d}:{m}" for d, h, m in re.findall(r"(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})", str(r.get("label") or ""))][:2]
+        if not stamps:
+            out.append(r)
+            continue
+        if not departure:
+            continue
+        try:
+            hrs = [(departure - datetime.fromisoformat(x).replace(tzinfo=IST)).total_seconds() / 3600 for x in stamps]
+        except ValueError:
+            continue
+        label = str(r.get("label") or "")
+        kind = r.get("kind") or ("between" if len(hrs) == 2 else ("after" if re.search(r"\bafter\b|\bfrom\b|\bsince\b|baad", label, re.I) else "before"))
+        if kind == "between":
+            lo, hi = sorted(hrs)
+            fr, to = max(lo, 0.0), hi
+        elif kind == "after":
+            fr, to = 0.0, max(hrs[0], 0.0)              # cancelled after that time = fewer hours left than that
+        else:
+            fr, to = max(hrs[0], 0.0), None             # cancelled before that time = at least that many hours left
+        out.append({**r, "from_h": fr, "to_h": to})
+    return sorted(out, key=lambda x: x["from_h"])
+
+
 def refund_for(fare: float, hours_left: float, rules: List[Dict[str, Any]]) -> Dict[str, Any]:
     """The deduction for one seat, from the operator's rules (hours before departure)."""
     rule = next((r for r in rules if hours_left >= r["from_h"] and (r["to_h"] is None or hours_left < r["to_h"])), None)
@@ -294,8 +322,9 @@ def _quote(booking: Dict[str, Any], seats: Optional[List[str]] = None) -> Dict[s
         if unknown or not seats:
             raise HTTPException(status_code=400, detail="Choose the booked seats to cancel.")
         active = [p for p in active if p["seat"] in seats]
+    rules = hour_rules(bus.get("rules") or [], dep)
     rows = [{"seat": p["seat"], "name": f"{p['first_name']} {p['last_name']}", "fare": p["fare"],
-             **refund_for(p["fare"], hours_left, bus.get("rules") or [])} for p in active]
+             **refund_for(p["fare"], hours_left, rules)} for p in active]
     known = all(r["refund"] is not None for r in rows)
     return {"hours_left": round(hours_left, 1), "seats": rows, "rules_known": known,
             "refund": round(sum(r["refund"] for r in rows), 2) if known else None,

@@ -144,4 +144,18 @@ BUS["arrivalTime"] = (now_ist + _dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M
 bus_live._SEARCHES.clear()
 r = c.post("/api/travel/search", json={"service": "buses", "origin": "Ernakulam", "destination": "Thrissur", "start_date": today, "end_date": today, "travellers": 1, "lang": "hinglish"}).json()
 eq((r["results"], "nikal chuki" in (r["note"] or "")), ([], True), "departed buses hidden, told so")
+# rules given as clock times (company dev API, 11 Dec): "Before 2026-12-11 13:00: 0% deducted"
+from datetime import datetime as _D, timezone as _tz, timedelta as _td
+dep = _D(2026, 12, 11, 13, 0, tzinfo=bus_book.IST)
+legacy = [{"label": "Before 2026-12-11 13:00", "from_h": 2026.0, "to_h": None, "pct": 0.0, "charge": 0.0}]   # as saved before the fix
+r = bus_book.hour_rules(legacy, dep)
+eq((r[0]["from_h"], r[0]["to_h"]), (0.0, None), "a saved clock-time rule is read again from its label")
+eq(bus_book.refund_for(142.07, 1.5, r)["refund"], 142.07, "before departure: 0% deducted, full refund")
+pol = bus_live.policy_rules({"data": {"policies": [
+    {"cancellationTime": "Before 2026-12-10 13:00", "cancellationCharges": 14, "deductionPercentage": "10%"},
+    {"cancellationTime": "Between 2026-12-10 13:00 and 2026-12-11 01:00", "cancellationCharges": 71, "deductionPercentage": "50%"},
+    {"cancellationTime": "After 2026-12-11 01:00", "cancellationCharges": 142, "deductionPercentage": "100%"}]}})
+eq([x.get("kind") for x in pol], ["before", "between", "after"], "clock-time rules kept as times")
+hr = bus_book.hour_rules(pol, dep)
+eq([bus_book.refund_for(100, h, hr)["pct"] for h in (30, 18, 6)], [10.0, 50.0, 100.0], "30h / 18h / 6h before departure")
 print("FAILS", fails)

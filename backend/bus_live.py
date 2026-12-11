@@ -697,6 +697,15 @@ def policy_rules(body: Any) -> List[Dict[str, Any]]:
             label = _text(_get(r, "cancellationTime", "timeSlot", "window"), 60)
             pct = _num(_get(r, "deductionPercentage", "deductionPercent", "percentageCharge", "percentage", "chargePercentage"))
             charge = _num(_get(r, "cancellationCharges", "cancellationCharge", "charges", "chargeAmount"))
+            # a rule given as a clock time, not hours: "Before 2026-12-11 13:00" (the company's dev API, 11 Dec). Kept as times;
+            # bus_book turns them into hours before departure once the departure is known.
+            stamps = re.findall(r"(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})", label or "")
+            if stamps and pct is not None and 0 <= pct <= 100:
+                at = [f"{d}T{int(h):02d}:{m}" for d, h, m in stamps[:2]]
+                kind = "between" if len(at) == 2 else ("after" if re.search(r"\bafter\b|\bfrom\b|\bsince\b|baad", label, re.I) else "before")
+                out.append({"label": label, "from_h": None, "to_h": None, "pct": pct,
+                            "charge": round(charge, 2) if charge is not None else None, "at": at, "kind": kind})
+                continue
             win = _hours_window(label) if label else None
             if not win:
                 frm, to = _num(_get(r, "fromHours", "minHours", "startHours")), _num(_get(r, "toHours", "maxHours", "endHours"))
@@ -708,7 +717,7 @@ def policy_rules(body: Any) -> List[Dict[str, Any]]:
                             "charge": round(charge, 2) if charge is not None else None})
         if out:
             break
-    return sorted(out, key=lambda x: x["from_h"])
+    return sorted(out, key=lambda x: (x["from_h"] is None, x["from_h"] or 0))
 
 
 def _amenities(body: Any) -> List[str]:
