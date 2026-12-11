@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Website + chatbot preview</title>
+  <style>
+    html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    body { display: flex; flex-direction: column; }
+    .bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 6px 12px; background: #1f2937; color: #fff; }
+    .bar a { color: #fbbf24; }
+    .bar .note { opacity: .8; }
+    iframe.site { flex: 1; width: 100%; border: 0; background: #fff; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <strong>Preview:</strong> <span id="host"></span>
+    <span class="note">The website is shown as-is; only the chat button on top is added here. If the area below stays blank, the website does not allow being shown inside another page.</span>
+    <a id="direct" target="_blank" rel="noopener">Open website directly</a>
+  </div>
+  <iframe class="site" id="site" title="Website preview"></iframe>
+  <script>
+    // Only DestinoWay sites can be previewed. Default: the dev site.
+    var DEFAULT = "https://dev.destinoway.com/";
+    var wanted = new URLSearchParams(location.search).get("site") || DEFAULT;
+    var url;
+    try {
+      url = new URL(wanted);
+      var ok = url.protocol === "https:" &&
+        (url.hostname === "destinoway.com" || url.hostname.slice(-15) === ".destinoway.com");
+      if (!ok) url = new URL(DEFAULT);
+    } catch (e) {
+      url = new URL(DEFAULT);
+    }
+    document.getElementById("site").src = url.href;
+    document.getElementById("host").textContent = url.host;
+    document.getElementById("direct").href = url.href;
+  </script>
+  <script src="/embed.js" defer></script>
+</body>
+</html>
