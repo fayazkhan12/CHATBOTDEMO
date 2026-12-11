@@ -48,9 +48,26 @@ export function replyLanguage(text, preferred) {
 const OLD_DESKTOP = /microsoft (david|zira|mark|hazel|james|george|susan|richard|catherine|heera|hemant|kalpana|ravi|sean|linda)\b/i;
 const NOVELTY = /espeak|compact|festival|mbrola|albert|bad news|bahh|bells|boing|bubbles|cellos|deranged|good news|hysterical|junior|pipe organ|trinoids|whisper|zarvox/i;
 
+// One voice for the whole chat: a woman's. The natural voice is always a woman's (neuralvoice.js); the device voice has to be
+// picked by name, because browsers do not say which voices are female. Names that are known women's voices win, names that are
+// known men's voices lose; an unknown name (many Android voices) sits in between.
+const FEMALE = /\bfemale\b|neerja|swara|heera|kalpana|zira|aria|jenny|sonia|libby|natasha|clara|emma|ava\b|michelle|pallavi|shruti|sapna|sobhana|tanishaa|dhwani|aarohi|vaani|lekha|veena|isha\b|samantha|karen|moira|tessa|fiona|victoria|allison|susan|kate\b|serena|google (हिन्दी|हिंदी|hindi|us english|bangla|বাংলা|தமிழ்|తెలుగు|ಕನ್ನಡ|മലയാളം|ગુજરાતી|ਪੰਜਾਬੀ|मराठी)/i;
+const MALE = /\bmale\b|hemant|ravi\b|prabhat|madhur|rishi|david|mark\b|guy\b|ryan|thomas|daniel|alex\b|fred\b|arthur|aaron|valluvar|mohan|gagan|niranjan|manohar|bashkar|midhun|andrew|brian|christopher|eric\b|roger|steffan|william|kunal|aarav|prakash/i;
+
+export function voiceGender(v) {
+  const n = `${(v && v.name) || ""} ${(v && v.voiceURI) || ""}`;
+  if (/\bmale\b/i.test(n) && !/\bfemale\b/i.test(n)) return "male";
+  if (FEMALE.test(n)) return "female";
+  if (MALE.test(n)) return "male";
+  return "";
+}
+
 function score(v) {
   const n = `${v.name || ""} ${v.voiceURI || ""}`;
   let s = 0;
+  const g = voiceGender(v);
+  if (g === "female") s += 40;          // stronger than every sound-quality hint below
+  if (g === "male") s -= 40;
   if (/natural|neural/i.test(n)) s += 10;
   if (/online/i.test(n)) s += 6;
   if (/google/i.test(n)) s += 5;
@@ -65,17 +82,20 @@ const rank = (v) => -score(v);
 // The best installed voice for a language tag, or null. Several tags can be given in order of preference (English).
 export function pickVoice(voices, ...tags) {
   const list = Array.isArray(voices) ? voices : [];
+  const best = (group) => [...group].sort((a, b) => rank(a) - rank(b))[0];
+  const found = [];       // the best voice for each tag, then for each language family, in order of preference
   for (const tag of tags) {
     const want = norm(tag);
     const exact = list.filter((v) => norm(v.lang) === want);
-    if (exact.length) return [...exact].sort((a, b) => rank(a) - rank(b))[0];
+    if (exact.length) found.push(best(exact));
   }
   for (const tag of tags) {
     const base = norm(tag).split("-")[0];
     const family = list.filter((v) => norm(v.lang).split("-")[0] === base);
-    if (family.length) return [...family].sort((a, b) => rank(a) - rank(b))[0];
+    if (family.length) found.push(best(family));
   }
-  return null;
+  // a woman's voice in a slightly less preferred accent (en-GB instead of en-IN) beats a man's voice: one voice for the whole chat
+  return found.find((v) => voiceGender(v) !== "male") || found[0] || null;
 }
 
 export function canSpeak() {
