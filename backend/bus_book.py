@@ -39,6 +39,8 @@ router = APIRouter(prefix="/api")
 
 REAL_BUS_BOOKINGS = False          # see the module text: switch on only together with the company's booking endpoints
 HOLD_MINUTES = 10                  # how long held seats wait for the payment
+PAY_GRACE_MINUTES = 5              # a payment begun just before the hold ran out may finish a little after it
+GST_PCT = 5                        # the supplier's fare = seat fare + 5% tax (Bus_API_Payloads_1.zip); shown as a breakup
 IST = timezone(timedelta(hours=5, minutes=30))
 TITLES = ("Mr", "Ms", "Mrs", "Miss", "Master")
 MALE_TITLES = ("Mr", "Master")
@@ -52,6 +54,43 @@ def setup(*, get_db: Callable[[], Any], current_user: Callable, sign: Callable[[
     _deps.update(get_db=get_db, sign=sign, get_item=get_item, razorpay_order=razorpay_order, use_razorpay=use_razorpay,
                  rate_limit=rate_limit, client_ip=client_ip, safe_item=safe_item, razorpay_key=razorpay_key)
     _deps["current_user"] = current_user
+    bus_live.set_taken(_taken_for_request)
+
+
+_DONE_STATES = ("confirmed", "paid", "confirmed_demo")
+
+
+async def taken_seats(service_id: str, journey_date: str, *, except_user: str = "") -> set:
+    """Seats of this bus (service + day) already held (unpaid, inside the hold time) or booked through the chatbot, by anyone but
+    `except_user`. The demo makes no hold at the supplier, so without this two visitors could book the same seat."""
+    now = _now().isoformat()
+    cur = _db().bookings.find({"service": "bus", "bus.service_id": service_id, "bus.journey_date": journey_date,
+                               "status": {"$in": list(_DONE_STATES) + ["pending_payment"]}},
+                              {"_id": 0, "user_id": 1, "status": 1, "bus.hold_until": 1, "bus.passengers": 1})
+    out = set()
+    async for b in cur:
+        if except_user and b.get("user_id") == except_user:
+            continue
+        bus = b.get("bus") or {}
+        if b.get("status") == "pending_payment" and str(bus.get("hold_until") or "") <= now:
+            continue                       # the hold ran out: the seats are free again
+        out.update(p.get("seat") for p in bus.get("passengers") or [] if p.get("status") != "cancelled")
+    out.discard(None)
+    return out
+
+
+async def _taken_for_request(request: Request, service_id: str, journey_date: str) -> set:
+    try:
+        user = await _deps["current_user"](request)
+    except Exception:
+        user = None
+    return await taken_seats(service_id, journey_date, except_user=(user or {}).get("user_id", ""))
+
+
+def fare_breakup(total: float) -> Dict[str, float]:
+    """The customer fare already includes the 5% GST: base = total / 1.05."""
+    base = round(total / (1 + GST_PCT / 100), 2)
+    return {"base": base, "gst": round(total - base, 2), "gst_pct": GST_PCT, "total": round(total, 2)}
 
 
 async def _user(request: Request) -> Dict[str, Any]:
@@ -188,6 +227,9 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
         people.append({"seat": p.seat, "fare": s["fare"], "title": p.title, "first_name": " ".join(p.first_name.split()),
                        "last_name": " ".join(p.last_name.split()), "age": p.age,
                        "gender": "Male" if p.title in MALE_TITLES else "Female", "status": "booked"})
+    clash = sorted(set(p["seat"] for p in people) & await taken_seats(body.bus_service_id, body.journey_date, except_user=user["user_id"]))
+    if clash:
+        raise HTTPException(status_code=409, detail=f"Seat {', '.join(clash)} was just taken by another traveller. Please choose another seat.")
     boarding, dropping = _point(data["boarding"], body.boarding_id), _point(data["dropping"], body.dropping_id)
     if data["boarding"] and not boarding:
         raise HTTPException(status_code=400, detail="Choose a boarding point.")
@@ -222,12 +264,17 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
             "requests": {"GetTravelItinerary": request_8},
         },
     }
+    doc["bus"]["fare_breakup"] = fare_breakup(total)
     if order:
         doc["razorpay_order_id"] = order["id"]
+    # the visitor's own earlier unpaid hold on this bus (went back and chose again) is let go: one hold per visitor per bus
+    await _db().bookings.update_many({"user_id": user["user_id"], "service": "bus", "status": "pending_payment",
+                                      "bus.service_id": body.bus_service_id, "bus.journey_date": body.journey_date},
+                                     {"$set": {"status": "replaced", "bus.status": "replaced"}})
     await _db().bookings.insert_one(dict(doc))
     return {"booking_id": booking_id, "amount_rupees": total, "razorpay_order_id": order["id"] if order else None,
             "razorpay_key_id": _deps["razorpay_key"]() if order else None, "mode": "DEMO",
-            "payment": "test" if order else "none", "hold_until": doc["bus"]["hold_until"]}
+            "payment": "test" if order else "none", "hold_until": doc["bus"]["hold_until"], "fare_breakup": doc["bus"]["fare_breakup"]}
 
 
 # ------------------------------------------------------------------------------------------------ the ticket (supplier steps 9-10)
@@ -238,6 +285,14 @@ async def after_payment(booking_id: str) -> None:
     booking = await db.bookings.find_one({"booking_id": booking_id}, {"_id": 0})
     bus = (booking or {}).get("bus")
     if not bus or bus.get("ticket"):
+        return
+    held = str(bus.get("hold_until") or "")
+    if held and (_now() - timedelta(minutes=PAY_GRACE_MINUTES)).isoformat() > held:
+        # paid after the seats were let go: no ticket; the money has to go back (real: a Razorpay refund)
+        await db.bookings.update_one({"booking_id": booking_id}, {"$set": {
+            "status": "refund_due", "bus.status": "expired",
+            "bus.refund_note": "Paid after the 10 minutes to pay were over, so the seats had been let go. The full amount is refunded."}})
+        log.warning("bus booking %s paid after its hold ran out: refund due", booking_id)
         return
     pnr = "DEMO" + _ticket_no()
     people = [{**p, "pax_id": int(_digits(5)), "ticket_number": _ticket_no()} for p in bus.get("passengers", [])]
@@ -333,6 +388,7 @@ def _quote(booking: Dict[str, Any], seats: Optional[List[str]] = None) -> Dict[s
 
 class CancelIn(BaseModel):
     seats: List[str] = Field(..., min_length=1, max_length=bus_live.MAX_SEATS)
+    accept_unknown_refund: bool = False    # the visitor was told the refund is not known and still wants to cancel
 
 
 @router.get("/buses/book/{booking_id}/cancel-quote")
@@ -344,7 +400,8 @@ async def cancel_quote(booking_id: str, user=Depends(_user)):
 async def cancel_seats(booking_id: str, body: CancelIn, request: Request, user=Depends(_user)):
     _deps["rate_limit"](f"bus-cancel:{_deps['client_ip'](request)}", 10, 60)
     booking = await _owned(booking_id, user)
-    return await cancel_booking_seats(booking, list(dict.fromkeys(s.strip() for s in body.seats)))
+    return await cancel_booking_seats(booking, list(dict.fromkeys(s.strip() for s in body.seats)),
+                                      accept_unknown_refund=body.accept_unknown_refund)
 
 
 async def user_bus_bookings(user_id: str, limit: int = 5) -> List[Dict[str, Any]]:
@@ -362,8 +419,11 @@ def quote_for(booking: Dict[str, Any], seats: Optional[List[str]] = None) -> Dic
     return _quote(booking, seats)
 
 
-async def cancel_booking_seats(booking: Dict[str, Any], seats: List[str]) -> Dict[str, Any]:
+async def cancel_booking_seats(booking: Dict[str, Any], seats: List[str], *, accept_unknown_refund: bool = False) -> Dict[str, Any]:
     q = _quote(booking, seats)
+    if q["refund"] is None and not accept_unknown_refund:
+        raise HTTPException(status_code=409, detail="The operator's refund rules are not known, so the refund can't be worked out. "
+                                                    "Cancel only if you accept whatever refund the operator gives.")
     bus = booking["bus"]
     cancellation = {
         "cancellation_id": _digits(9), "seats": seats, "refund": q["refund"], "charge": q["charge"],

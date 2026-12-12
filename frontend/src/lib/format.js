@@ -135,3 +135,13 @@ export function perNightLine(item) {
   if (nights < 1 || price <= 0 || (nights === 1 && rooms === 1)) return "";
   return `${money(price / nights / rooms)} per night${rooms > 1 ? " per room" : ""}`;
 }
+
+// A bus fare already includes 5% GST (the supplier's fare = seat fare + 5% tax): the breakup the ticket shows.
+export function busFareBreakup(booking) {
+  const saved = booking && booking.bus && booking.bus.fare_breakup;
+  if (saved && saved.total) return saved;
+  const total = Number(booking && booking.amount_rupees) || 0;
+  if (!total) return null;
+  const base = Math.round((total / 1.05) * 100) / 100;
+  return { base, gst: Math.round((total - base) * 100) / 100, gst_pct: 5, total };
+}

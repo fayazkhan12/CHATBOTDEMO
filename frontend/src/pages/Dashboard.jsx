@@ -16,6 +16,10 @@ const STATUS_TEXT = {
   paid: "Paid",
   pending_payment: "Payment pending",
   payment_failed: "Payment failed",
+  hold_expired: "Time to pay ran out",
+  replaced: "Seats chosen again",
+  refund_due: "Paid late · refund due",
+  cancelled: "Cancelled",
 };
 
 // An unpaid booking is created as soon as someone taps Reserve. Older versions of the site
@@ -26,6 +30,7 @@ function visibleBookings(list) {
   const paidFor = new Set(list.filter((b) => PAID.includes(b.status)).map(idOf).filter(Boolean));
   const seen = new Set();
   return list.filter((b) => {
+    if (b.status === "replaced") return false;           // a bus hold the visitor chose again: the newer one is listed
     if (b.status !== "pending_payment") return true;
     const id = idOf(b);
     if (!id) return true;

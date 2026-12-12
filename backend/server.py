@@ -1685,6 +1685,10 @@ def _present_booking(doc: Dict[str, Any]) -> Dict[str, Any]:
         item = dict(doc.get("item") or {})
         item["mode"] = "DEMO"
         doc = {**doc, "item": item}
+    bus = (doc or {}).get("bus") or {}
+    if doc and doc.get("status") == "pending_payment" and bus.get("hold_until") and \
+            str(bus["hold_until"]) < datetime.now(timezone.utc).isoformat():
+        doc = {**doc, "status": "hold_expired"}          # the 10 minutes to pay are over: shown as such (the record is set on pay)
     return doc
 
 
@@ -1797,6 +1801,10 @@ async def verify_booking(body: VerifyIn):
         }},
     )
     await _after_payment(body.booking_id)
+    after = await db.bookings.find_one({"booking_id": body.booking_id}, {"_id": 0, "status": 1}) or {}
+    if after.get("status") == "refund_due":     # a bus paid after its seats were let go (bus_book.after_payment)
+        raise HTTPException(status_code=409, detail="The payment came after the 10 minutes to pay were over, so the seats had been "
+                                                    "let go. The full amount will be refunded. Please choose your seats again.")
     return {"status": "confirmed", "booking_id": body.booking_id}
 
 
@@ -2968,7 +2976,7 @@ async def _ticket_text(request: Request, user_text: str, lang: str) -> str:
                 return chat_ticket.line("none", lang)
             try:
                 rows = _bus_book.quote_for(booking, pending["seats"])["seats"]
-                result = await _bus_book.cancel_booking_seats(booking, pending["seats"])
+                result = await _bus_book.cancel_booking_seats(booking, pending["seats"], accept_unknown_refund=True)
             except HTTPException as exc:
                 return chat_ticket.line("cant", lang).format(why=exc.detail)
             return chat_ticket.cancel_done(result, rows, lang)

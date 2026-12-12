@@ -49,7 +49,7 @@ def _money(v: Any) -> str:
 
 
 _L = {
-    "login": {"en": "Please log in first, then I can show your bus tickets.", "hinglish": "Pehle login karo, phir main aapki bus ticket dikha dunga.",
+    "login": {"en": "Please log in first, then I can show your bus tickets.", "hinglish": "Pehle login karo, phir main aapki bus ticket dikha dungi.",
               "hi": "पहले लॉग इन कीजिए, फिर मैं आपकी बस टिकट दिखा दूँगा।"},
     "none": {"en": "I don't see a booked bus ticket on your account yet.", "hinglish": "Aapke account pe abhi koi booked bus ticket nahi dikh rahi.",
              "hi": "आपके अकाउंट पर अभी कोई बुक की हुई बस टिकट नहीं दिख रही।"},
@@ -65,7 +65,7 @@ _L = {
             "hinglish": "{what} cancel karne pe {refund} wapas milenge ({rule}). Pakka cancel karun? Haan ya nahi bolo.",
             "hi": "{what} रद्द करने पर {refund} वापस मिलेंगे ({rule})। पक्का रद्द करूँ? हाँ या नहीं बोलिए।"},
     "ask_unknown": {"en": "The operator's refund rules are not known, so I can't say the refund. Shall I still cancel {what}? Say yes or no.",
-                    "hinglish": "Operator ke refund rules nahi pata, isliye refund nahi bata sakta. Phir bhi {what} cancel karun? Haan ya nahi bolo.",
+                    "hinglish": "Operator ke refund rules nahi pata, isliye refund nahi bata sakti. Phir bhi {what} cancel karun? Haan ya nahi bolo.",
                     "hi": "ऑपरेटर के रिफंड नियम नहीं पता, इसलिए रिफंड नहीं बता सकता। फिर भी {what} रद्द करूँ? हाँ या नहीं बोलिए।"},
     "which_seat": {"en": "Which seats should I cancel: {seats}? Or say all.", "hinglish": "Kaun si seat cancel karun: {seats}? Ya bolo saari.",
                    "hi": "कौन सी सीट रद्द करूँ: {seats}? या बोलिए सारी।"},

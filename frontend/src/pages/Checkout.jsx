@@ -6,7 +6,7 @@ import { useVoiceDock, useFormGuide, CHECKOUT_VOICE_FIELDS, highlightPay } from 
 import { useAuth } from "../lib/auth";
 import { ShieldCheck } from "lucide-react";
 import { validateTraveller, cleanName, tidyTraveller } from "../lib/validate";
-import { money, tripLine, demoBookingNote } from "../lib/format";
+import { money, tripLine, demoBookingNote, busFareBreakup } from "../lib/format";
 
 const MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
@@ -35,6 +35,15 @@ export default function Checkout() {
     if (msg) next[k] = msg; else delete next[k];
     return next;
   });
+  // bus seats are held for 10 minutes: a countdown, and once it is over no payment can start
+  const [now, setNow] = useState(Date.now());
+  const holdUntil = booking && booking.bus && booking.bus.hold_until ? Date.parse(booking.bus.hold_until) : 0;
+  const holdOpen = !!holdUntil && booking.status === "pending_payment";
+  useEffect(() => {
+    if (!holdOpen) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [holdOpen]);
   const bad = (k) => (errors[k] ? <small className="field-error" role="alert">{errors[k]}</small> : null);
 
   useEffect(() => {
@@ -54,6 +63,7 @@ export default function Checkout() {
 
   const pay = async (e) => {
     e.preventDefault();
+    if (booking && booking.bus && (booking.status === "hold_expired" || (holdOpen && Date.now() >= holdUntil))) { toast.error("The 10 minutes to pay are over. Please choose your seats again."); return; }
     const found = validateTraveller(form);
     setErrors(found);
     const firstBad = Object.keys(found)[0];
@@ -108,7 +118,13 @@ export default function Checkout() {
             });
             toast.success("Test payment confirmed!");
             navigate(`/booking/${bid}`);
-          } catch {
+          } catch (err) {
+            const d = err && err.response && err.response.data && err.response.data.detail;
+            if (err && err.response && err.response.status === 409 && typeof d === "string") {
+              toast.error(d);                                   // paid after the bus seats were let go: refunded
+              navigate(`/booking/${bid}`);
+              return;
+            }
             toast.error("Payment verification failed. Contact support.");
             setPaying(false);
           }
@@ -164,6 +180,11 @@ export default function Checkout() {
     : item.title;
   const when = tripLine(item);
   const isHotel = (item.type || booking.service) === "hotel";
+  const holdOver = !!booking.bus && (booking.status === "hold_expired" || (holdOpen && now >= holdUntil));
+  const left = holdOpen && !holdOver ? Math.max(0, Math.floor((holdUntil - now) / 1000)) : 0;
+  const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  const fares = booking.bus ? busFareBreakup(booking) : null;
+  const chooseAgain = () => navigate(`/detail/buses/${encodeURIComponent(item.id || "")}`);
 
   return (
     <div className="checkout-page" data-testid="checkout-page">
@@ -180,9 +201,16 @@ export default function Checkout() {
         <div className="form-row single">
           <label><span>Address</span><input value={form.address} onChange={(e)=>setForm({...form,address:e.target.value})} onBlur={() => check("address")} aria-invalid={!!errors.address} data-testid="checkout-address"/>{bad("address")}</label>
         </div>
-        <button type="submit" className="btn-primary" style={{width:'100%',padding:'15px',marginTop:14,fontSize:15}} disabled={paying} data-testid="pay-btn">
-          {paying ? "Processing…" : hasGateway ? `Pay ${total} (test payment)` : `Confirm demo booking · ${total}`}
-        </button>
+        {holdOver ? (
+          <div data-testid="hold-over">
+            <div className="dl-note" role="alert" style={{marginTop:14}}>The 10 minutes to pay are over, so these seats were let go. Choose your seats again: the same seats may still be free.</div>
+            <button type="button" className="btn-primary" style={{width:'100%',padding:'15px',marginTop:10,fontSize:15}} onClick={chooseAgain} data-testid="choose-again">Choose seats again</button>
+          </div>
+        ) : (
+          <button type="submit" className="btn-primary" style={{width:'100%',padding:'15px',marginTop:14,fontSize:15}} disabled={paying} data-testid="pay-btn">
+            {paying ? "Processing…" : hasGateway ? `Pay ${total} (test payment)` : `Confirm demo booking · ${total}`}
+          </button>
+        )}
         <div style={{display:'flex',alignItems:'center',gap:8,color:'var(--muted)',fontSize:12,marginTop:14,justifyContent:'center'}} data-testid="pay-note">
           <ShieldCheck size={14} style={{color:'var(--teal)'}}/> {hasGateway ? "Razorpay test mode · no real money is taken" : "Demo checkout · no real payment is taken"}
         </div>
@@ -207,8 +235,10 @@ export default function Checkout() {
         {when ? <div className="booking-row" data-testid="summary-when"><span>{isHotel ? "Stay" : "Trip"}</span><span className="dl-row-val">{when}</span></div> : null}
         {booking.bus ? (
           <>
-            {booking.bus.hold_until && booking.status === "pending_payment" ? (
-              <div className="dl-note" role="note" data-testid="summary-hold">Seats held till {new Date(booking.bus.hold_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Pay before that, or the seats are let go.</div>
+            {holdOpen && !holdOver ? (
+              <div className={left < 120 ? "dl-note dl-demo" : "dl-note"} role="timer" aria-live={left < 60 ? "polite" : "off"} data-testid="summary-hold">
+                Seats held for <strong style={{fontFamily:MONO}}>{clock}</strong> more (till {new Date(holdUntil).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}). Pay before that, or the seats are let go.
+              </div>
             ) : null}
             <div className="booking-row" data-testid="summary-seats"><span>Seats</span><span className="dl-row-val">{(booking.bus.passengers || []).map((p) => `${p.seat} (${p.first_name})`).join(", ")}</span></div>
             {booking.bus.boarding && booking.bus.boarding.name ? <div className="booking-row"><span>Boarding</span><span className="dl-row-val">{booking.bus.boarding.time ? `${booking.bus.boarding.time} · ` : ""}{booking.bus.boarding.name}</span></div> : null}
@@ -217,7 +247,12 @@ export default function Checkout() {
         ) : null}
         {item.cancellation ? <div className="booking-row" data-testid="summary-cancel"><span>Cancellation</span><span className="dl-row-val">{item.cancellation}</span></div> : null}
         <div className="booking-row"><span>Booking ID</span><span style={{fontFamily:MONO}}>{booking.booking_id}</span></div>
-        <div className="booking-row"><span>Taxes &amp; fees</span><span>Included</span></div>
+        {fares ? (
+          <>
+            <div className="booking-row" data-testid="summary-base"><span>Base fare</span><span>{money(fares.base)}</span></div>
+            <div className="booking-row" data-testid="summary-gst"><span>GST ({fares.gst_pct}%)</span><span>{money(fares.gst)}</span></div>
+          </>
+        ) : <div className="booking-row"><span>Taxes &amp; fees</span><span>Included</span></div>}
         <div className="booking-row"><span>Total</span><span>{total}</span></div>
       </aside>
     </div>

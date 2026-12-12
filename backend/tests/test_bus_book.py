@@ -158,4 +158,43 @@ pol = bus_live.policy_rules({"data": {"policies": [
 eq([x.get("kind") for x in pol], ["before", "between", "after"], "clock-time rules kept as times")
 hr = bus_book.hour_rules(pol, dep)
 eq([bus_book.refund_for(100, h, hr)["pct"] for h in (30, 18, 6)], [10.0, 50.0, 100.0], "30h / 18h / 6h before departure")
+# ---- 12 Dec: one seat, one traveller; late payments; unknown refunds; the fare breakup
+bus_live._DETAILS.clear()
+server._RATE.clear()
+bus_book._deps["current_user"] = fake_user       # the seat map asks who is looking (own holds stay choosable)
+USER["user_id"] = "u1"
+h3 = c.post("/api/buses/book/hold", json={**base, "seats": ["1W"], "passengers": [P1]})
+eq(h3.status_code, 200, "u1 holds 1W")
+h3 = h3.json()
+eq(h3["fare_breakup"], {"base": 900.0, "gst": 45.0, "gst_pct": 5, "total": 945.0}, "fare breakup: base + 5% GST")
+eq(next(x for x in c.post("/api/buses/live/detail", json=ref).json()["seats"] if x["name"] == "1W")["available"], True, "own hold: still choosable")
+USER["user_id"] = "u2"
+eq(next(x for x in c.post("/api/buses/live/detail", json=ref).json()["seats"] if x["name"] == "1W")["available"], False, "held by another: shown taken")
+x = c.post("/api/buses/book/hold", json={**base, "seats": ["1W"], "passengers": [P1]})
+eq((x.status_code, "just taken" in x.json().get("detail", "")), (409, True), "another traveller can't hold the same seat")
+USER["user_id"] = "u1"
+h4 = c.post("/api/buses/book/hold", json={**base, "seats": ["1W"], "passengers": [P1]}).json()
+eq(c.get(f"/api/bookings/{h3['booking_id']}").json()["status"], "replaced", "choosing again replaces one's own older hold")
+
+# paid after the hold (and the grace) ran out: no ticket, refund due
+async def late():
+    await server.db.bookings.update_one({"booking_id": h4["booking_id"]}, {"$set": {"bus.hold_until": "2000-01-01T00:00:00+00:00", "status": "confirmed"}})
+    await bus_book.after_payment(h4["booking_id"])
+anyio.run(late)
+b4 = c.get(f"/api/bookings/{h4['booking_id']}").json()
+eq((b4["status"], b4["bus"].get("ticket"), b4["bus"]["status"]), ("refund_due", None, "expired"), "late payment: no ticket, refund due")
+USER["user_id"] = "u2"
+eq(next(x for x in c.post("/api/buses/live/detail", json=ref).json()["seats"] if x["name"] == "1W")["available"], True, "seat free again after a late payment")
+USER["user_id"] = "u1"
+
+# operator rules not known: cancelling needs the visitor's yes to an unknown refund
+h5 = c.post("/api/buses/book/hold", json={**base, "seats": ["1W"], "passengers": [P1]}).json()
+c.post("/api/bookings/demo-confirm", json={"booking_id": h5["booking_id"]})
+async def no_rules():
+    await server.db.bookings.update_one({"booking_id": h5["booking_id"]}, {"$set": {"bus.rules": []}})
+anyio.run(no_rules)
+x = c.post(f"/api/buses/book/{h5['booking_id']}/cancel", json={"seats": ["1W"]})
+eq(x.status_code, 409, "unknown refund: not cancelled without a yes")
+x = c.post(f"/api/buses/book/{h5['booking_id']}/cancel", json={"seats": ["1W"], "accept_unknown_refund": True})
+eq((x.status_code, x.json()["refund"]), (200, None), "unknown refund accepted: cancelled")
 print("FAILS", fails)

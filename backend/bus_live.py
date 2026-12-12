@@ -49,6 +49,7 @@ CODE_RE = re.compile(r"^[A-Za-z0-9_\-]{0,20}$")
 
 _SIGN: Optional[Callable[[str, float], str]] = None
 _GET_ITEM: Optional[Callable] = None        # the bus card as it was searched (its list fare), kept on the server
+_TAKEN: Optional[Callable] = None           # bus_book: seats of this bus already held or booked through the chatbot (by others)
 _RATE: Optional[Callable[[str, int, int], None]] = None
 _IP: Optional[Callable[[Request], str]] = None
 
@@ -841,12 +842,32 @@ def item_id_for(tui: str, sid: str) -> str:
     return "bl-" + hashlib.sha1(f"{tui}|{sid}".encode()).hexdigest()[:20]
 
 
+def set_taken(fn: Callable) -> None:
+    global _TAKEN
+    _TAKEN = fn
+
+
+def mark_taken(data: Dict[str, Any], taken: set) -> Dict[str, Any]:
+    """Seats held or booked through the chatbot by someone else are shown as taken. (The demo makes no supplier hold, so the
+    supplier's own layout does not know them yet.)"""
+    if not taken:
+        return data
+    seats = [{**x, "available": False, "held": True} if x.get("name") in taken and x.get("available") else x for x in data.get("seats") or []]
+    return {**data, "seats": seats}
+
+
 @router.post("/buses/live/detail")
 async def bus_detail(ref: BusRef, request: Request):
     _check(ref)
     _limit(request, "detail")
     try:
-        return await checked_detail(ref.tui, ref.bus_service_id, ref.journey_date, ref.provider_code)
+        data = await checked_detail(ref.tui, ref.bus_service_id, ref.journey_date, ref.provider_code)
+        if _TAKEN:
+            try:
+                data = mark_taken(data, await _TAKEN(request, ref.bus_service_id, ref.journey_date))
+            except Exception as exc:          # never lose the seat map over this
+                log.warning("bus taken seats skipped: %s", type(exc).__name__)
+        return data
     except BusError as exc:
         if exc.status in (404, 410):
             raise HTTPException(status_code=410, detail="This bus search has expired. Please search again.")
