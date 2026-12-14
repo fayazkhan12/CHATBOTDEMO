@@ -2697,9 +2697,12 @@ _PICKED_LANG = {
 }
 
 
-def _language_directive(current: str, previous: List[str], picked: str = "") -> str:
-    """The language of the reply: the language of this message; if it does not show one ("Jaipur", "2"), the last message that
-    did; if none did, the language the visitor picked at the start. A visitor who switches language is followed at once."""
+def _reply_language(current: str, previous: List[str], picked: str = "") -> Optional[str]:
+    """The language of the reply.
+    Picked at the start (the language buttons): the chat stays in it. Speech typed out in Roman letters ("hotel in jaipur")
+    does not move it: a Hinglish or Hindi visitor's words often come through in English letters. Only a message written in
+    another script (Tamil letters after picking Hindi) switches the language, because then the visitor clearly changed it.
+    Nothing picked: the language of this message, or of the last message that showed one."""
     chosen = _PICKED_LANG.get(str(picked or "").strip().lower(), "")
     lang = _detect_lang(current)
     if not lang:
@@ -2707,15 +2710,21 @@ def _language_directive(current: str, previous: List[str], picked: str = "") -> 
             lang = _detect_lang(prev)
             if lang:
                 break
-    if not lang:
-        lang = chosen
-    if lang == "Hindi (Devanagari script)" and chosen.startswith("Marathi"):
-        lang = chosen          # Marathi and Hindi share a script
+    if not chosen:
+        return lang
+    latin = lang in (None, "English", "Hinglish (Hindi written in Roman letters)")
+    same_script = lang == "Hindi (Devanagari script)" and chosen.startswith("Marathi")
+    return chosen if (latin or same_script or lang == chosen) else lang
+
+
+def _language_directive(current: str, previous: List[str], picked: str = "") -> str:
+    lang = _reply_language(current, previous, picked)
     if not lang:
         return ""
+    why = " The visitor chose this language for the chat." if lang == _PICKED_LANG.get(str(picked or "").strip().lower(), "") else ""
     return (
-        f"\n\nREPLY LANGUAGE FOR THIS TURN (decided by the server, overrides everything else): {lang}. "
-        f"Write the whole reply in {lang}, in the same script the user used. Do not mix languages."
+        f"\n\nREPLY LANGUAGE FOR THIS TURN (decided by the server, overrides everything else): {lang}.{why} "
+        f"Write the whole reply in {lang}. Do not mix languages."
     )
 
 
@@ -2935,12 +2944,8 @@ async def _gemini_reply(contents: list, system_text: str) -> str:
     return ""
 
 
-def _lang_code(current: str, previous: List[str]) -> str:
-    lang = _detect_lang(current)
-    for prev in reversed(previous[-6:]):
-        if lang:
-            break
-        lang = _detect_lang(prev)
+def _lang_code(current: str, previous: List[str], picked: str = "") -> str:
+    lang = _reply_language(current, previous, picked)
     if not lang:
         return "en"
     return "hinglish" if lang.startswith("Hinglish") else "hi" if lang.startswith("Hindi") else "en"
@@ -3143,7 +3148,7 @@ async def chat_stream(req: ChatRequest, request: Request):
         selection = cmem.clean_selection(req.context)
         user_text = _clean(req.message, 1000, strip_search_tag=True)
         today = _today_ist()
-        lang = _lang_code(user_text, history_users)
+        lang = _lang_code(user_text, history_users, req.language)
 
         # a booked bus ticket: "meri ticket dikhao", "seat 2 cancel karo" (and the yes / no to the refund it was told)
         ticket_text = await _ticket_text(request, user_text, lang)

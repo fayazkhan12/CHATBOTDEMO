@@ -236,10 +236,10 @@ const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onR
   </div>
 );
 
-const MAX_AUTO_TURNS = 8;   // after this many questions answered by voice in a row, the visitor taps the mic again
+const MAX_AUTO_TURNS = 25;  // after this many turns in a row by voice, the visitor taps the mic again (silence ends it sooner)
 
 // Does the assistant's reply end by asking the visitor something?
-const asksQuestion = (text) => /[?\uFF1F]$/.test(String(text || "").trim().replace(/[)"'\u201d\]]+$/, ""));
+const hasSpeechRecognition = () => typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
 
 export default function Home() {
   const navigate = useNavigate();
@@ -323,7 +323,8 @@ export default function Home() {
           clearTimeout(cueTimer);
           if (id !== speakIdRef.current) return;      // a newer reply, the Stop button or the mic took over
           setSpeakingReply(false);
-          if (spoken && voiceSessionRef.current && asksQuestion(clean)) listenAgain();
+          // voice mode is a conversation: after every spoken reply the mic opens again (12 s of silence ends it)
+          if (spoken && voiceSessionRef.current) listenAgain();
         },
       });
     };
@@ -459,11 +460,28 @@ export default function Home() {
     setChatLangState(pick.code);
     changeVoiceLang(pick.voice);
     setMessages((list) => [...list, { id: `lang-${Date.now()}`, role: "assistant", text: pick.line }]);
-    if (voiceOutput) {
-      unlockAudio();
-      setSpeakingReply(true);
-      speak(pick.line, { preferred: pick.voice, gender: getVoiceGender(), onStart: (kind) => setEngine(kind), onEnd: () => setSpeakingReply(false) });
-    }
+    // the conversation starts here: the assistant asks where to go (in the picked language), then listens for the answer
+    unlockAudio();
+    cancelSpeech();
+    if (voiceRef.current) { voiceRef.current.destroy(); voiceRef.current = null; setListening(false); }
+    const id = speakIdRef.current + 1;
+    speakIdRef.current = id;
+    voiceSessionRef.current = !!hasSpeechRecognition();
+    autoTurnsRef.current = 0;
+    if (!voiceOutput) { if (voiceSessionRef.current) startListeningRef.current(); return; }
+    if (voiceSessionRef.current) prefetchCues({ preferred: pick.voice, gender: getVoiceGender(), count: 1 });
+    setSpeakingReply(true);
+    speak(pick.line, {
+      preferred: pick.voice, gender: getVoiceGender(),
+      onStart: (kind) => setEngine(kind),
+      onEnd: (spoken) => {
+        if (id !== speakIdRef.current) return;
+        setSpeakingReply(false);
+        if (voiceSessionRef.current) {
+          if (spoken) listenAgain(); else startListeningRef.current();
+        }
+      },
+    });
   };
 
   const pickedOnly = messages.length === 2 && String(messages[1].id || "").startsWith("lang-");
@@ -557,7 +575,13 @@ export default function Home() {
         <select
           className="voice-lang"
           value={voiceLang}
-          onChange={(e) => changeVoiceLang(e.target.value)}
+          onChange={(e) => {
+            const code = e.target.value;
+            changeVoiceLang(code);
+            // the mic language chosen here is the chat's language too (Hinglish stays Hinglish when English is chosen for the mic)
+            const lang = code.split("-")[0];
+            if (!(lang === "en" && chatLang === "hinglish")) { setChatLang(lang); setChatLangState(lang); }
+          }}
           aria-label="Voice language"
           data-testid="voice-lang"
         >

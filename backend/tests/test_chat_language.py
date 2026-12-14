@@ -18,8 +18,15 @@ def check(got, want, what):
 
 d = S._language_directive
 check(d("Jaipur", [], "hi"), "Hindi (Devanagari", "picked Hindi decides an unclear message")
-check(d("i want a hotel in goa", [], "hi"), ": English.", "a visitor who writes English gets English")
-check(d("2", ["mujhe hotel chahiye jaipur mein"], "en"), "Hinglish", "the last clear message beats the pick")
+check(d("i want a hotel in goa", [], "hi"), "Hindi (Devanagari", "picked Hindi stays, even for words in English letters")
+check(d("hotel in jaipur for two people", [], "hinglish"), "Hinglish", "picked Hinglish stays when speech comes through as English")
+check(d("mujhe hotel chahiye jaipur mein", [], "en"), ": English.", "picked English stays")
+check(d("சென்னையில் ஹோட்டல் வேண்டும்", [], "hi"), "Tamil", "another script: the visitor switched")
+check(d("2", ["mujhe hotel chahiye jaipur mein"], ""), "Hinglish", "nothing picked: the last clear message")
+check(d("i want a hotel in goa", [], ""), ": English.", "nothing picked: the message's language")
+if S._lang_code("hotel in jaipur please", [], "hinglish") != "hinglish":
+    FAILS += 1
+    print("FAIL fixed lines follow the pick")
 check(d("जयपुर में होटल चाहिए", [], "mr"), "Marathi", "Marathi pick: Devanagari read as Marathi")
 check(d("yes", [], "ta"), "Tamil", "Tamil pick")
 if d("Jaipur", [], "auto") != "":
