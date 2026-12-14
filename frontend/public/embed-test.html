@@ -23,6 +23,15 @@
       <p><code id="snippet"></code></p>
     </div>
     <div class="card">
+      <h2 style="margin-top:0;font-size:18px">Website login handoff</h2>
+      <p>A website passes its logged-in visitor's DestinoWay <strong>access token</strong> with <code>DestinoWayChat.setToken(token)</code>, so the chat does not ask to log in again. To try it, paste an access token from the dev site and press Send. The token stays in this page; it is not saved.</p>
+      <p style="display:flex;gap:8px;flex-wrap:wrap">
+        <input id="tok" type="password" autocomplete="off" placeholder="DestinoWay access token" aria-label="DestinoWay access token" style="flex:1;min-width:220px;padding:8px;border:1px solid #ccc;border-radius:6px">
+        <button id="send" type="button" style="padding:8px 14px">Send to chat</button>
+        <button id="out" type="button" style="padding:8px 14px">Log out of chat</button>
+      </p>
+    </div>
+    <div class="card">
       <p style="margin:0">Things to try: search a hotel or bus, the mic button, close and reopen (the chat should stay), and this page on a phone (the popup goes full screen).</p>
     </div>
   </main>
@@ -31,5 +40,16 @@
       '<script src="' + location.origin + '/embed.js" defer><\/script>';
   </script>
   <script src="/embed.js" defer></script>
+  <script>
+    document.getElementById("send").addEventListener("click", function () {
+      var t = document.getElementById("tok").value.trim();
+      if (!t || !window.DestinoWayChat) return;
+      window.DestinoWayChat.setToken(t);
+      window.DestinoWayChat.open();
+    });
+    document.getElementById("out").addEventListener("click", function () {
+      if (window.DestinoWayChat) window.DestinoWayChat.logout();
+    });
+  </script>
 </body>
 </html>

@@ -3,6 +3,18 @@ import { http } from "./api";
 
 const AuthContext = createContext(null);
 
+// Websites allowed to log their visitor into the chat popup: DestinoWay's own sites, local development, and any extra origin in
+// REACT_APP_EMBED_ORIGINS (comma-separated, e.g. "https://partner.example.com").
+export function trustedParent(origin) {
+  let u;
+  try { u = new URL(origin); } catch (e) { return false; }
+  const extra = String(process.env.REACT_APP_EMBED_ORIGINS || "").split(",").map((x) => x.trim().replace(/\/$/, "")).filter(Boolean);
+  if (extra.includes(u.origin)) return true;
+  if (u.origin === window.location.origin) return true;                 // the chatbot's own test pages
+  if (u.protocol === "https:" && (u.hostname === "destinoway.com" || u.hostname.endsWith(".destinoway.com"))) return true;
+  return ["localhost", "127.0.0.1"].includes(u.hostname);
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -47,14 +59,42 @@ export function AuthProvider({ children }) {
     return data.user;
   };
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try { await http.post("/auth/logout"); } catch { /* noop */ }
     localStorage.removeItem("dw_token");
     setUser(null);
-  };
+  }, []);
+
+  // Login handoff: inside the website's chat popup, the website sends its logged-in visitor's DestinoWay access token
+  // (embed.js: DestinoWayChat.setToken). The chatbot checks it with the company API and logs the visitor in: no second login.
+  const loginWithWebsiteToken = useCallback(async (accessToken) => {
+    const { data } = await http.post("/auth/company/handoff", { access_token: accessToken });
+    localStorage.setItem("dw_token", data.token);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || window.parent === window) return undefined;
+    let last = "";
+    const onMessage = (e) => {
+      if (e.source !== window.parent || !trustedParent(e.origin)) return;
+      const msg = e.data || {};
+      if (msg.type === "dw:token" && typeof msg.token === "string" && msg.token && msg.token !== last) {
+        last = msg.token;
+        loginWithWebsiteToken(msg.token).catch(() => { last = ""; });
+      } else if (msg.type === "dw:logout") {
+        last = "";
+        logout();
+      }
+    };
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: "dw:ready" }, "*");      // no data in it: the website answers with the token, if any
+    return () => window.removeEventListener("message", onMessage);
+  }, [loginWithWebsiteToken, logout]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, refresh, loginEmail, signupEmail, requestOtp, verifyOtp, logout }}>
+    <AuthContext.Provider value={{ user, loading, refresh, loginEmail, signupEmail, requestOtp, verifyOtp, logout, loginWithWebsiteToken }}>
       {children}
     </AuthContext.Provider>
   );

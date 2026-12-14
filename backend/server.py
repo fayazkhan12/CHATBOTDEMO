@@ -1175,6 +1175,84 @@ async def _company_otp_verify(body: "OtpVerifyIn", ident: str) -> Dict[str, Any]
     }
 
 
+# ---------- login handoff: the website gives the chat popup its visitor's DestinoWay access token ----------
+# The website (embed.js: DestinoWayChat.setToken(accessToken)) passes the token of the visitor who is already logged in, so they
+# are not asked to log in again. The token is checked with the company API (GET /api/v1/customer/profile); only the access token
+# is kept (encrypted). The refresh token stays with the website, which hands over a fresh access token when it renews it.
+class HandoffIn(BaseModel):
+    access_token: str = Field(min_length=20, max_length=4000)
+
+
+async def _company_profile(access: str) -> Tuple[int, Dict[str, Any]]:
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=6.0)) as c:
+            r = await c.get(f"{AKBAR_HOST}/api/v1/customer/profile", headers={"Authorization": f"Bearer {access}"})
+    except httpx.HTTPError as exc:
+        logger.warning("company profile failed: %s", type(exc).__name__)
+        return 0, {}
+    try:
+        data = r.json()
+    except ValueError:
+        data = {}
+    info = data.get("data") if isinstance(data, dict) and isinstance(data.get("data"), dict) else {}
+    return r.status_code, info
+
+
+@api.post("/auth/company/handoff")
+async def company_handoff(body: HandoffIn, request: Request):
+    _rate_limit(f"handoff:{_client_ip(request)}", 30, 300)
+    if not AKBAR_HOST:
+        raise HTTPException(status_code=503, detail="The DestinoWay login is not set up on this server")
+    token = body.access_token.strip()
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    status, info = await _company_profile(token)
+    cid = _clean(info.get("_id") or info.get("id"), 40)
+    if status in (401, 403, 404) or (status == 200 and not cid):
+        raise HTTPException(status_code=401, detail="The website login has expired. Please log in on the website again")
+    if status != 200:
+        raise HTTPException(status_code=503, detail="The DestinoWay login is not reachable right now. Please try again shortly")
+    email = (_clean(info.get("email"), 120) or "").lower() or None
+    mobile = re.sub(r"\D", "", str(info.get("mobile") or ""))[-10:]
+    phone = f"+91{mobile}" if len(mobile) == 10 and str(info.get("mobileCountryCode") or "+91").strip() in ("+91", "91", "") else (mobile or None)
+    name = _clean(info.get("name"), 80) or "Traveller"
+    company = {"id": cid, "access": _seal(token), "access_until": time.time() + COMPANY_ACCESS_SECONDS, "via": "website"}
+    try:
+        user = await db.users.find_one({"company.id": cid})
+        if not user and email:
+            user = await db.users.find_one({"email": email})
+        if not user and phone:
+            user = await db.users.find_one({"phone": phone})
+        if not user:
+            user = {"user_id": f"user_{uuid.uuid4().hex[:12]}", "name": name, "picture": None,
+                    "provider": "destinoway", "created_at": datetime.now(timezone.utc).isoformat()}
+            if email:
+                user["email"] = email
+            if phone:
+                user["phone"] = phone
+            await db.users.insert_one(dict(user))
+        old = user.get("company") or {}
+        if old.get("id") == cid and old.get("refresh"):
+            company["refresh"] = old["refresh"]          # a refresh token from a chatbot OTP login is kept
+        changes: Dict[str, Any] = {"company": company}
+        if name != "Traveller" and user.get("name") != name:
+            changes["name"] = user["name"] = name
+        if email and not user.get("email"):
+            changes["email"] = user["email"] = email
+        if phone and not user.get("phone"):
+            changes["phone"] = user["phone"] = phone
+        await db.users.update_one({"user_id": user["user_id"]}, {"$set": changes})
+    except Exception as exc:
+        logger.warning("company handoff save failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Database is temporarily unavailable")
+    return {
+        "token": _make_jwt(user["user_id"]),
+        "user": {"user_id": user["user_id"], "email": user.get("email"), "phone": user.get("phone"),
+                 "name": user.get("name"), "picture": user.get("picture")},
+        "provider": "destinoway",
+    }
+
+
 @api.post("/auth/otp/request")
 async def otp_request(body: OtpRequestIn, request: Request):
     global _OTP_INDEX_READY
@@ -1253,7 +1331,10 @@ async def otp_verify(body: OtpVerifyIn, request: Request):
 
 @api.get("/auth/me")
 async def me(user=Depends(current_user)):
-    return user
+    # the DestinoWay tokens (encrypted) stay on the server
+    out = {k: v for k, v in user.items() if k != "company"}
+    out["destinoway_login"] = bool((user.get("company") or {}).get("id"))
+    return out
 
 
 @api.post("/auth/logout")

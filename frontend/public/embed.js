@@ -6,6 +6,13 @@
  *   data-position="left"   button on the bottom-left instead of bottom-right
  *   data-open="true"       open the chat when the page loads
  *   data-label="Chat with us"
+ *
+ * Login handoff (the visitor is already logged in on the website, so the chat does not ask again):
+ *   DestinoWayChat.setToken(accessToken)   after login, and again whenever the website renews the access token
+ *   DestinoWayChat.logout()                when the visitor logs out of the website
+ * or let the chat ask for it whenever it needs it:
+ *   window.DestinoWayChatConfig = { getToken: function () { return localStorage.getItem("accessToken"); } };  // may return a Promise
+ * Only the ACCESS token is passed, never the refresh token.
  */
 (function () {
   if (window.__destinoWayChat) return;
@@ -80,6 +87,29 @@
   btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
 
   var frame = null;
+  var ready = false;          // the chat inside the popup has loaded and asked for the login
+  var token = "";
+
+  function send(msg) {
+    if (frame && ready && frame.contentWindow) frame.contentWindow.postMessage(msg, origin);
+  }
+  function sendToken() {
+    var cfg = window.DestinoWayChatConfig || {};
+    if (typeof cfg.getToken === "function") {
+      Promise.resolve().then(function () { return cfg.getToken(); }).then(function (t) {
+        if (typeof t === "string" && t) { token = t.replace(/^Bearer\s+/i, ""); send({ type: "dw:token", token: token }); }
+      }).catch(function () { /* no login */ });
+    } else if (token) {
+      send({ type: "dw:token", token: token });
+    }
+  }
+  window.addEventListener("message", function (e) {
+    if (!frame || e.source !== frame.contentWindow || e.origin !== origin) return;
+    var t = e.data && e.data.type;
+    if (t === "dw:ready") { ready = true; sendToken(); }
+    else if (t === "dw:need-token") sendToken();
+  });
+
   function open() {
     if (!frame) {
       frame = document.createElement("iframe");
@@ -113,5 +143,13 @@
   if (document.body) mount();
   else document.addEventListener("DOMContentLoaded", mount);
 
-  window.DestinoWayChat = { open: open, close: hide };
+  window.DestinoWayChat = {
+    open: open,
+    close: hide,
+    setToken: function (t) {
+      token = typeof t === "string" ? t.replace(/^Bearer\s+/i, "") : "";
+      if (token) send({ type: "dw:token", token: token });
+    },
+    logout: function () { token = ""; send({ type: "dw:logout" }); },
+  };
 })();
