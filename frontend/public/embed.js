@@ -121,6 +121,7 @@
     }
     box.classList.add("dw-open");
     btn.setAttribute("aria-expanded", "true");
+    if (ready) sendToken();       // the newest token each time the chat opens (the chat skips one it already has)
   }
   function hide() {
     box.classList.remove("dw-open");
