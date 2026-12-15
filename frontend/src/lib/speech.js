@@ -124,7 +124,7 @@ function breakLong(s, limit, hard = limit) {
 // Pieces to speak one after the other. The natural voice needs about a second plus a tenth of a second per character to make a
 // piece (measured on the live server) and it can not stream, so the length of the FIRST piece decides how long the visitor waits
 // in silence. A short reply stays whole; a longer one starts with a short piece, and the other pieces are made while it plays.
-// A piece should not be much longer than the one before it (1.7 times), or the voice would stop and wait for it.
+// A piece should not be much longer than all that was said before it (1.7 times), or the voice would stop and wait for it.
 export function splitForSpeech(text, { whole = 64, first = 56, max = 90 } = {}) {
   const t = String(text || "").trim();
   if (!t) return [];
@@ -141,7 +141,9 @@ export function splitForSpeech(text, { whole = 64, first = 56, max = 90 } = {}) 
   const out = [];
   let cur = "";
   for (const a of joined) {
-    const limit = out.length === 0 ? first : Math.min(max, Math.max(first, Math.round(1.7 * out[out.length - 1].length)));
+    // what has been said so far plays while the next piece is made: the more was said, the longer the next piece may be
+    const said = out.reduce((n, p) => n + p.length, 0);
+    const limit = out.length === 0 ? first : Math.min(max, Math.max(first, Math.round(1.7 * said)));
     if (cur && cur.length + 1 + a.length > limit) { out.push(cur); cur = a; } else cur = cur ? `${cur} ${a}` : a;
   }
   if (cur) out.push(cur);

@@ -12,6 +12,17 @@ import { naturalVoiceAvailable, fetchClip, cachedClip, playClip, stopPlayback, g
 
 export { unlockAudio, getVoiceGender, setVoiceGender, getVoiceMode, setVoiceMode, naturalVoiceAvailable } from "./neuralvoice.js";
 
+// One voice through a conversation.
+// 1. The natural voice is made in larger pieces (each piece is its own recording, and the tone drifts a little between
+//    recordings): a reply of up to ~220 characters is one piece, longer ones go in pieces of up to ~320.
+// 2. Once the natural voice could not answer (Gemini's limit, a time-out) and the device voice took over, the device voice
+//    keeps speaking for the next 5 minutes, instead of the two voices taking turns reply by reply.
+export const NATURAL_SPLIT = { whole: 220, first: 140, max: 320 };
+const STICKY_DEVICE_MS = 5 * 60 * 1000;
+let deviceUntil = 0;
+export function naturalVoiceNow() { return naturalVoiceAvailable() && Date.now() >= deviceUntil; }
+export function _resetVoiceChoice() { deviceUntil = 0; }
+
 const SCRIPTS = [
   ["hi", /[\u0900-\u097F]/g],   // Devanagari: Hindi, Marathi
   ["bn", /[\u0980-\u09FF]/g],
@@ -190,6 +201,7 @@ function runNatural(chunks, lang, preferred, who, me, finish, started) {
   };
   let i = 0;
   const device = async (from) => {
+    deviceUntil = Date.now() + STICKY_DEVICE_MS;      // the next replies stay in this voice for a while (see NATURAL_SPLIT)
     await waitForCue();                  // a "hmm" that is still playing is not talked over
     if (!me.dead) runDevice(chunks.slice(from), lang, preferred, me, finish, started);
   };
@@ -264,12 +276,13 @@ export function speak(text, { onEnd, onStart, preferred, gender } = {}) {
   const body = lines.join(" ");
   if (!body) { finish(false); return false; }
   const lang = replyLanguage(body, preferred);
-  const chunks = lines.reduce((all, line) => all.concat(splitForSpeech(line)), []);
   current = me;
-  if (naturalVoiceAvailable()) {
-    runNatural(chunks, lang, preferred, gender || getVoiceGender(), me, finish, started);
+  if (naturalVoiceNow()) {
+    const pieces = lines.reduce((all, line) => all.concat(splitForSpeech(line, NATURAL_SPLIT)), []);
+    runNatural(pieces, lang, preferred, gender || getVoiceGender(), me, finish, started);
     return true;
   }
+  const chunks = lines.reduce((all, line) => all.concat(splitForSpeech(line)), []);
   return runDevice(chunks, lang, preferred, me, finish, started);
 }
 
@@ -287,7 +300,7 @@ export function prefetchSpeech(texts, { preferred, gender } = {}) {
     const line = prepareSpeech(text);
     if (!line) return;
     const lang = replyLanguage(line, preferred);
-    splitForSpeech(line).slice(0, 2).forEach((piece) => { fetchClip(piece, { lang: preferred || lang.tag, gender: who, timeoutMs: 20000, shared: true }); });
+    splitForSpeech(line, NATURAL_SPLIT).slice(0, 2).forEach((piece) => { fetchClip(piece, { lang: preferred || lang.tag, gender: who, timeoutMs: 20000, shared: true }); });
   });
 }
 
@@ -322,7 +335,7 @@ export function prefetchCues({ preferred, gender, count = CUES.en.length } = {})
 }
 
 export function playThinkingCue({ preferred, gender } = {}) {
-  if (!naturalVoiceAvailable() || cue.playing || (current && current.sounding)) return false;
+  if (!naturalVoiceNow() || cue.playing || (current && current.sounding)) return false;
   if (cue.cool > 0) { cue.cool -= 1; return false; }
   const set = cueSet(preferred);
   const who = gender || getVoiceGender();

@@ -131,7 +131,8 @@ def text_language(text: str, hint: str = "") -> Tuple[str, str]:
 
 
 _TONE = ("in a bold, clear, confident voice with crisp pronunciation, like a real professional woman helping a customer on the phone: "
-         "warm but firm, at a steady pace, every word easy to understand, with natural small pauses")
+         "warm but firm, at a steady pace, every word easy to understand, with natural small pauses. "
+         "Keep the same pitch, pace and energy from the first word to the last, as one continuous conversation")
 # One speaker for the whole chat: the same young Indian woman, with the same accent, whatever the language of the sentence.
 _SPEAKER = "as the same young Indian woman with a neutral North Indian accent that never changes"
 
