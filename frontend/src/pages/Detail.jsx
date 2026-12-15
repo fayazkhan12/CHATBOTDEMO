@@ -209,6 +209,10 @@ export default function Detail() {
         for (const seat of seatPick) {
           const p = pax[seat] || {};
           const age = Number(p.age);
+          if (busBookInfo.real && age >= 1 && age < busMinAge) {
+            toast.info(`Online booking is for travellers aged ${busMinAge} and above for now (seat ${seat}).`);
+            return;
+          }
           if (!p.title || !(p.first_name || "").trim() || !(p.last_name || "").trim() || !(age >= 1 && age <= 110)) {
             toast.info(`Fill in the traveller for seat ${seat}: title, first name, last name and age.`);
             const el = document.querySelector(`[data-testid="pax-${seat}-first"]`);
@@ -320,6 +324,10 @@ export default function Detail() {
 
   const isLiveBus = !!liveBusRef(item);
   const busSeats = bus && Array.isArray(bus.seats) ? bus.seats : [];
+  // a real booking (through DestinoWay's own API) takes adults only for now: the server says which titles and the youngest age
+  const busBookInfo = (bus && bus.booking) || {};
+  const busTitles = Array.isArray(busBookInfo.titles) && busBookInfo.titles.length ? busBookInfo.titles : ["Mr", "Ms", "Mrs", "Miss", "Master"];
+  const busMinAge = Number(busBookInfo.min_age) || 1;
   const seatNeed = Math.max(1, Math.min(6, Number(item.guests) || 1));
   const seatTotal = seatPick.reduce((sum, n) => sum + (Number((busSeats.find((x) => x.name === n) || {}).fare) || 0), 0);
   const toggleSeat = (name) => setSeatPick((cur) => {
@@ -533,7 +541,7 @@ export default function Detail() {
               {seatPick.length > 0 && (
                 <div className="bus-pax" data-testid="bus-pax">
                   <h3>Traveller details</h3>
-                  <p className="bus-pax-note">Names as on a photo ID. One traveller per seat.</p>
+                  <p className="bus-pax-note">Names as on a photo ID. One traveller per seat.{busBookInfo.real ? ` Travellers aged ${busMinAge}+ only, and you need to be logged in with your DestinoWay account.` : ""}</p>
                   {seatPick.map((seat) => {
                     const p = pax[seat] || {};
                     const set = (k, v) => setPax((all) => ({ ...all, [seat]: { ...(all[seat] || {}), [k]: v } }));
@@ -543,7 +551,7 @@ export default function Detail() {
                         <legend>Seat {seat}{ladies ? " · ladies seat" : ""}</legend>
                         <select value={p.title || ""} onChange={(e) => set("title", e.target.value)} aria-label={`Seat ${seat} title`} data-testid={`pax-${seat}-title`}>
                           <option value="">Title</option>
-                          {(ladies ? ["Ms", "Mrs", "Miss"] : ["Mr", "Ms", "Mrs", "Miss", "Master"]).map((t) => <option key={t} value={t}>{t}</option>)}
+                          {busTitles.filter((t) => !ladies || !["Mr", "Master"].includes(t)).map((t) => <option key={t} value={t}>{t}</option>)}
                         </select>
                         <input value={p.first_name || ""} onChange={(e) => set("first_name", e.target.value)} placeholder="First name" aria-label={`Seat ${seat} first name`} autoComplete="given-name" data-testid={`pax-${seat}-first`}/>
                         <input value={p.last_name || ""} onChange={(e) => set("last_name", e.target.value)} placeholder="Last name" aria-label={`Seat ${seat} last name`} autoComplete="family-name" data-testid={`pax-${seat}-last`}/>

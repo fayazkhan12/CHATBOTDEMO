@@ -21,6 +21,21 @@ function BusTicket({ booking, onChanged }) {
   const [acceptUnknown, setAcceptUnknown] = useState(false);
   const active = people.filter((p) => p.status !== "cancelled");
   const canCancel = !!ticket && ["confirmed", "paid", "confirmed_demo"].includes(booking.status) && active.length > 0;
+  const real = !!bus.company;                     // booked through DestinoWay's own API: a real ticket, cancelled whole
+  const pending = real && bus.status === "ticket_pending";
+
+  const checkAgain = async () => {
+    setBusy(true);
+    try {
+      const { data } = await http.post(`/buses/book/${booking.booking_id}/refresh`);
+      if (data.status === "confirmed") toast.success("Your ticket is ready.");
+      else toast.info("The ticket is still being issued. Please check again in a minute.");
+      onChanged();
+    } catch (e) {
+      const d = e && e.response && e.response.data && e.response.data.detail;
+      toast.error(typeof d === "string" ? d : "Could not check right now.");
+    } finally { setBusy(false); }
+  };
 
   const askQuote = async () => {
     setBusy(true);
@@ -38,7 +53,9 @@ function BusTicket({ booking, onChanged }) {
     setBusy(true);
     try {
       const { data } = await http.post(`/buses/book/${booking.booking_id}/cancel`, { seats: pick, accept_unknown_refund: refund == null && acceptUnknown });
-      toast.success(data.refund != null ? `Cancelled. Refund ${money(data.refund)} (demo: no real money moves).` : "Cancelled (demo).");
+      toast.success(real
+        ? (data.refund != null ? `Cancelled. Refund of about ${money(data.refund)} goes back to your payment method.` : "Cancelled. The operator's refund goes back to your payment method.")
+        : (data.refund != null ? `Cancelled. Refund ${money(data.refund)} (demo: no real money moves).` : "Cancelled (demo)."));
       setQuote(null); setPick([]); setAcceptUnknown(false);
       onChanged();
     } catch (e) {
@@ -53,6 +70,12 @@ function BusTicket({ booking, onChanged }) {
   return (
     <div className="bus-ticket" data-testid="bus-ticket">
       <h3>{ticket ? "Bus ticket" : "Seats held"}{ticket && ticket.pnr ? <> · PNR <code style={{fontFamily:MONO}}>{ticket.pnr}</code></> : null}</h3>
+      {pending ? (
+        <div className="dl-note" role="status" data-testid="ticket-pending">
+          Payment received. The operator is issuing your ticket; this usually takes a minute.
+          <button className="btn-ghost no-print" onClick={checkAgain} disabled={busy} style={{marginLeft:8}} data-testid="ticket-check-again">Check again</button>
+        </div>
+      ) : null}
       {!ticket && bus.hold_until && booking.status === "pending_payment" ? <p style={{color:'var(--muted)',fontSize:13}}>Your seats are held until {new Date(bus.hold_until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. Complete the payment to get the ticket.</p> : null}
       <table>
         <thead><tr><th>Seat</th><th>Traveller</th><th>Ticket no.</th><th>Fare</th></tr></thead>
@@ -71,7 +94,7 @@ function BusTicket({ booking, onChanged }) {
       </div>
       {fares ? (
         <div style={{fontSize:13,margin:'8px 0'}} data-testid="ticket-fare">
-          Base fare {money(fares.base)} + GST ({fares.gst_pct}%) {money(fares.gst)} = <strong>{money(fares.total)}</strong>
+          Base fare {money(fares.base)} + {fares.gst_pct ? `GST (${fares.gst_pct}%)` : "GST"} {money(fares.gst)}{fares.coupon ? ` − coupon ${money(fares.coupon)}` : ""} = <strong>{money(fares.total)}</strong>
         </div>
       ) : null}
       {bus.refund_note ? <div className="dl-note" role="note" data-testid="ticket-refund-note">{bus.refund_note}</div> : null}
@@ -86,13 +109,13 @@ function BusTicket({ booking, onChanged }) {
       {canCancel && (
         <div className="bus-cancel no-print">
           {!quote ? (
-            <button className="btn-ghost" onClick={askQuote} disabled={busy} data-testid="bus-cancel-start">Cancel seats</button>
+            <button className="btn-ghost" onClick={askQuote} disabled={busy} data-testid="bus-cancel-start">{real ? "Cancel ticket" : "Cancel seats"}</button>
           ) : (
             <>
-              <div className="bus-cancel-quote">{Math.round(quote.hours_left)} hours before departure.</div>
+              <div className="bus-cancel-quote">{Math.round(quote.hours_left)} hours before departure.{real ? " This ticket is cancelled as a whole." : ""}</div>
               {quote.seats.map((x) => (
                 <label key={x.seat}>
-                  <input type="checkbox" checked={pick.includes(x.seat)} onChange={(e) => setPick((cur) => e.target.checked ? [...cur, x.seat] : cur.filter((s) => s !== x.seat))} data-testid={`bus-cancel-${x.seat}`}/>
+                  <input type="checkbox" checked={pick.includes(x.seat)} disabled={real} onChange={(e) => setPick((cur) => e.target.checked ? [...cur, x.seat] : cur.filter((s) => s !== x.seat))} data-testid={`bus-cancel-${x.seat}`}/>
                   Seat {x.seat} ({x.name}){x.refund != null ? `: ${x.pct}% deducted, refund ${money(x.refund)}` : ": refund not known"}
                 </label>
               ))}

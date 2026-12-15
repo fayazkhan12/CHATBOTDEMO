@@ -61,6 +61,54 @@ export default function Checkout() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookingId]);
 
+  // A real bus booking (made through DestinoWay's own API): paid to DestinoWay's Razorpay order, verified by DestinoWay, which
+  // then gets the ticket from the operator.
+  const payCompany = async () => {
+    const bid = booking.booking_id;
+    const fail = (err, fallback) => {
+      const d = err && err.response && err.response.data && err.response.data.detail;
+      toast.error(typeof d === "string" && d ? d : fallback);
+      setPaying(false);
+    };
+    let order;
+    try {
+      ({ data: order } = await http.post(`/buses/book/${bid}/pay`));
+    } catch (err) { fail(err, "The payment could not be started. Please try again."); return; }
+    const loaded = await loadRazorpay();
+    if (!loaded) { toast.error("Could not load payment gateway."); setPaying(false); return; }
+    const rzp = new window.Razorpay({
+      key: order.key_id,
+      amount: order.amount_paise,
+      currency: order.currency || "INR",
+      name: "DestinoWay",
+      description: `Bus booking ${bid}`,
+      order_id: order.order_id,
+      prefill: { name: form.name, email: form.email, contact: form.phone },
+      theme: { color: "#E8820C" },
+      handler: async (res) => {
+        try {
+          const { data } = await http.post(`/buses/book/${bid}/verify`, {
+            order_id: res.razorpay_order_id, payment_id: res.razorpay_payment_id, signature: res.razorpay_signature,
+          });
+          toast.success(data.status === "confirmed" ? "Payment done. Your ticket is booked!" : "Payment done. Your ticket is being issued.");
+          navigate(`/booking/${bid}`);
+        } catch (err) {
+          fail(err, "The payment went through, but the ticket could not be confirmed yet. Open the booking to check again.");
+          navigate(`/booking/${bid}`);
+        }
+      },
+      modal: { ondismiss: () => setPaying(false) },
+    });
+    if (typeof rzp.on === "function") {
+      rzp.on("payment.failed", (res) => {
+        const why = res && res.error && res.error.description;
+        toast.error(typeof why === "string" && why ? why : "Payment failed. Please try again.");
+        setPaying(false);
+      });
+    }
+    rzp.open();
+  };
+
   const pay = async (e) => {
     e.preventDefault();
     if (booking && booking.bus && (booking.status === "hold_expired" || (holdOpen && Date.now() >= holdUntil))) { toast.error("The 10 minutes to pay are over. Please choose your seats again."); return; }
@@ -74,6 +122,7 @@ export default function Checkout() {
       return;
     }
     setPaying(true);
+    if (booking.bus && booking.bus.company) { payCompany(); return; }
     try {
       // The server keeps the unpaid booking made on the details page and attaches these details to it.
       const { data: order } = await http.post("/bookings", {
@@ -208,7 +257,7 @@ export default function Checkout() {
           </div>
         ) : (
           <button type="submit" className="btn-primary" style={{width:'100%',padding:'15px',marginTop:14,fontSize:15}} disabled={paying} data-testid="pay-btn">
-            {paying ? "Processing…" : hasGateway ? `Pay ${total} (test payment)` : `Confirm demo booking · ${total}`}
+            {paying ? "Processing…" : booking.bus && booking.bus.company ? `Pay ${total}` : hasGateway ? `Pay ${total} (test payment)` : `Confirm demo booking · ${total}`}
           </button>
         )}
         <div style={{display:'flex',alignItems:'center',gap:8,color:'var(--muted)',fontSize:12,marginTop:14,justifyContent:'center'}} data-testid="pay-note">
@@ -250,7 +299,7 @@ export default function Checkout() {
         {fares ? (
           <>
             <div className="booking-row" data-testid="summary-base"><span>Base fare</span><span>{money(fares.base)}</span></div>
-            <div className="booking-row" data-testid="summary-gst"><span>GST ({fares.gst_pct}%)</span><span>{money(fares.gst)}</span></div>
+            <div className="booking-row" data-testid="summary-gst"><span>{fares.gst_pct ? `GST (${fares.gst_pct}%)` : "GST"}</span><span>{money(fares.gst)}</span></div>
           </>
         ) : <div className="booking-row"><span>Taxes &amp; fees</span><span>Included</span></div>}
         <div className="booking-row"><span>Total</span><span>{total}</span></div>

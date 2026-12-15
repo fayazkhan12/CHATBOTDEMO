@@ -1824,6 +1824,9 @@ async def create_booking(body: BookingIn, user=Depends(optional_user)):
     if not existing and item_id.startswith("bl-"):
         # a live bus is booked only through its seat hold (/buses/book/hold): without it there are no seats, travellers or ticket
         raise HTTPException(status_code=409, detail="Please choose your seats again: the hold on them has ended.")
+    if existing and (existing.get("bus") or {}).get("company"):
+        # a real bus booking: paid only to the company's own order (/buses/book/{id}/pay), never to a chatbot order
+        raise HTTPException(status_code=409, detail="This booking is paid online. Please use the Pay button.")
     if existing:
         booking_id = existing["booking_id"]
         order_id = existing.get("razorpay_order_id") if use_razorpay else None
@@ -1904,6 +1907,8 @@ async def demo_confirm(body: Dict[str, str], user=Depends(optional_user)):
         raise HTTPException(status_code=404, detail="Not found")
     if booking.get("status") in ("confirmed", "paid"):
         return {"status": booking["status"], "booking_id": booking_id}
+    if (booking.get("bus") or {}).get("company"):     # a real bus booking is paid only to the company (/buses/book/{id}/pay)
+        raise HTTPException(status_code=409, detail="This booking is paid online. Please use the Pay button.")
     held = (booking.get("bus") or {}).get("hold_until")
     if held and booking.get("status") == "pending_payment" and held < datetime.now(timezone.utc).isoformat():
         await db.bookings.update_one({"booking_id": booking_id}, {"$set": {"status": "hold_expired", "bus.status": "expired"}})
@@ -3292,6 +3297,7 @@ try:  # bus booking: seat hold -> payment -> ticket -> cancel (a demo in the sup
         use_razorpay=lambda demo: razorpay_client is not None and (not demo or RAZORPAY_KEY_ID.startswith("rzp_test_")),
         rate_limit=_rate_limit, client_ip=_client_ip, safe_item=_safe_item, razorpay_key=lambda: RAZORPAY_KEY_ID,
     )
+    _bus_book.bus_company.setup(host=AKBAR_HOST, token=lambda user: company_access_token(user))   # BUS_REAL_BOOKING=1: real bookings
     app.include_router(_bus_book.router)
 except Exception:
     logger.exception("bus booking is switched off")

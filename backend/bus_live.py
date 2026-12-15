@@ -842,6 +842,14 @@ def item_id_for(tui: str, sid: str) -> str:
     return "bl-" + hashlib.sha1(f"{tui}|{sid}".encode()).hexdigest()[:20]
 
 
+_BOOKING_INFO: Optional[Callable] = None    # bus_book: real or demo booking, and who can be booked (titles, youngest age)
+
+
+def set_booking_info(fn: Callable) -> None:
+    global _BOOKING_INFO
+    _BOOKING_INFO = fn
+
+
 def set_taken(fn: Callable) -> None:
     global _TAKEN
     _TAKEN = fn
@@ -867,6 +875,8 @@ async def bus_detail(ref: BusRef, request: Request):
                 data = mark_taken(data, await _TAKEN(request, ref.bus_service_id, ref.journey_date))
             except Exception as exc:          # never lose the seat map over this
                 log.warning("bus taken seats skipped: %s", type(exc).__name__)
+        if _BOOKING_INFO:
+            data = {**data, "booking": _BOOKING_INFO()}
         return data
     except BusError as exc:
         if exc.status in (404, 410):

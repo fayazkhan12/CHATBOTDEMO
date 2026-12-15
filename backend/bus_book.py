@@ -5,10 +5,10 @@ The supplier (AKBAR / Benzy bus connect) flow, from its payload samples (Bus_API
    9. startpay            TransactionID, NetAmount, DepositPayment (the agent's wallet)   -> crspnr, bookStatus
   10. getbusitinerary     TransactionID, FyearID                                          -> the ticket: ticketNumber per passenger, PNR
   11. GetCancelBooking    TransactionID, the seats (PaxID, SeatName, TicketNumber)         -> cancellationID
-The company's own API (api-dev.destinoway.com/api/v1/bus) has only step 8 so far (/travel-itinerary, which needs the customer's
-company login) and nothing for 9-11. So, until REAL_BUS_BOOKINGS is on and those endpoints exist, this module does every step
-itself: the seats, fares, boarding/dropping points and cancellation rules are LIVE (bus_live.py), the hold, the ticket and the
-cancellation are DEMO. No supplier booking is made, no ticket is issued, no wallet is charged.
+The company's own API now has the whole flow (/travel-itinerary, /payments/{id}/order|verify|cancel, /bookings/{id}): with
+BUS_REAL_BOOKING=1 and a DestinoWay login, bus_company.py sends each step there and the booking shows in the company's admin.
+Otherwise (the default) this module does every step itself: the seats, fares, boarding/dropping points and cancellation rules are
+LIVE (bus_live.py), the hold, the ticket and the cancellation are DEMO. No supplier booking is made, no ticket is issued.
 
 Each step saves the request it WOULD send, in the supplier's own field names (booking.bus.requests), so wiring the real calls is a
 matter of sending them to the company's endpoints once they exist.
@@ -31,13 +31,13 @@ from pydantic import BaseModel, Field
 
 try:
     import bus_live
+    import bus_company
 except ImportError:  # started from the repo root
-    from backend import bus_live
+    from backend import bus_live, bus_company
 
 log = logging.getLogger("destinoway.busbook")
 router = APIRouter(prefix="/api")
 
-REAL_BUS_BOOKINGS = False          # see the module text: switch on only together with the company's booking endpoints
 HOLD_MINUTES = 10                  # how long held seats wait for the payment
 PAY_GRACE_MINUTES = 5              # a payment begun just before the hold ran out may finish a little after it
 GST_PCT = 5                        # the supplier's fare = seat fare + 5% tax (Bus_API_Payloads_1.zip); shown as a breakup
@@ -55,6 +55,8 @@ def setup(*, get_db: Callable[[], Any], current_user: Callable, sign: Callable[[
                  rate_limit=rate_limit, client_ip=client_ip, safe_item=safe_item, razorpay_key=razorpay_key)
     _deps["current_user"] = current_user
     bus_live.set_taken(_taken_for_request)
+    bus_live.set_booking_info(lambda: {"real": bus_company.enabled(), "min_age": bus_company.MIN_AGE if bus_company.enabled() else 1,
+                                       "titles": list(bus_company.TITLE) if bus_company.enabled() else list(TITLES)})
 
 
 _DONE_STATES = ("confirmed", "paid", "confirmed_demo")
@@ -236,9 +238,18 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
     if data["dropping"] and not dropping:
         raise HTTPException(status_code=400, detail="Choose a dropping point.")
     total = round(sum(p["fare"] for p in people), 2)
+    real = bus_company.enabled()
+    company: Dict[str, Any] = {}
+    if real:   # the company holds the seats at the supplier and makes its own booking (shows in its admin)
+        company = await bus_company.hold(user, tui=body.tui, service_id=body.bus_service_id, boarding_id=boarding.get("id", ""),
+                                         dropping_id=dropping.get("id", ""), passengers=people, contact=contact)
+        try:
+            total = round(float(company.get("amount") or total), 2)       # the company's price: its markup and coupons included
+        except (TypeError, ValueError):
+            pass
 
     safe = _deps["safe_item"](item) or {"id": body.item_id}
-    safe.update(price=total, price_token=_deps["sign"](body.item_id, total), mode="DEMO", guests=len(people),
+    safe.update(price=total, price_token=_deps["sign"](body.item_id, total), mode="LIVE" if real else "DEMO", guests=len(people),
                 seats=", ".join(p["seat"] for p in people), boarding=boarding.get("name", ""), dropping=dropping.get("name", ""))
     request_8 = itinerary_request(tui=body.tui, service_id=body.bus_service_id, provider=body.provider_code,
                                   origin=str(item.get("origin") or ""), destination=str(item.get("destination") or ""),
@@ -246,7 +257,7 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
                                   passengers=people, contact=contact, total=total)
     lead = people[0]
     booking_id = f"DW{uuid.uuid4().hex[:10].upper()}"
-    use_rzp = _deps["use_razorpay"](True)
+    use_rzp = not real and _deps["use_razorpay"](True)       # a real booking is paid to the company's own Razorpay order (/pay)
     order = await _deps["razorpay_order"](booking_id, total, "bus") if use_rzp else None
     now = _now()
     doc = {
@@ -254,9 +265,9 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
         "traveller": {"name": f"{lead['first_name']} {lead['last_name']}", "email": contact["email"], "phone": contact["phone"]},
         "amount_rupees": total, "currency": "INR", "status": "pending_payment", "created_at": now.isoformat(),
         "bus": {
-            "demo": not REAL_BUS_BOOKINGS, "status": "held",
+            "demo": not real, "status": "held",
             "tui": body.tui, "service_id": body.bus_service_id, "provider": body.provider_code, "journey_date": body.journey_date,
-            "transaction_id": _digits(9),                      # step 8 answers a transactionID; the demo makes one up
+            "transaction_id": str(company.get("transactionId") or _digits(9)),   # step 8 answers a transactionID; the demo makes one up
             "hold_until": (now + timedelta(minutes=HOLD_MINUTES)).isoformat(),
             "passengers": people, "contact": contact,
             "boarding": boarding, "dropping": dropping,
@@ -265,6 +276,14 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
         },
     }
     doc["bus"]["fare_breakup"] = fare_breakup(total)
+    if real:
+        fb = company.get("fareBreakdown") or {}
+        gst = fb.get("gstAmount")
+        if isinstance(gst, (int, float)) and gst >= 0:
+            doc["bus"]["fare_breakup"] = {"base": round(total - gst + float(fb.get("couponDiscount") or 0), 2), "gst": round(gst, 2),
+                                          "gst_pct": None, "coupon": float(fb.get("couponDiscount") or 0), "total": total}
+        doc["bus"]["company"] = {"booking_id": str(company["bookingId"]), "transaction_id": company.get("transactionId")}
+        doc["bus"]["hold_until"] = (now + timedelta(minutes=HOLD_MINUTES - 0.5)).isoformat()   # the company counts from its own clock
     if order:
         doc["razorpay_order_id"] = order["id"]
     # the visitor's own earlier unpaid hold on this bus (went back and chose again) is let go: one hold per visitor per bus
@@ -273,8 +292,8 @@ async def hold_seats(body: HoldIn, request: Request, user=Depends(_user)):
                                      {"$set": {"status": "replaced", "bus.status": "replaced"}})
     await _db().bookings.insert_one(dict(doc))
     return {"booking_id": booking_id, "amount_rupees": total, "razorpay_order_id": order["id"] if order else None,
-            "razorpay_key_id": _deps["razorpay_key"]() if order else None, "mode": "DEMO",
-            "payment": "test" if order else "none", "hold_until": doc["bus"]["hold_until"], "fare_breakup": doc["bus"]["fare_breakup"]}
+            "razorpay_key_id": _deps["razorpay_key"]() if order else None, "mode": "LIVE" if real else "DEMO",
+            "payment": "company" if real else "test" if order else "none", "hold_until": doc["bus"]["hold_until"], "fare_breakup": doc["bus"]["fare_breakup"]}
 
 
 # ------------------------------------------------------------------------------------------------ the ticket (supplier steps 9-10)
@@ -284,8 +303,8 @@ async def after_payment(booking_id: str) -> None:
     db = _db()
     booking = await db.bookings.find_one({"booking_id": booking_id}, {"_id": 0})
     bus = (booking or {}).get("bus")
-    if not bus or bus.get("ticket"):
-        return
+    if not bus or bus.get("ticket") or bus.get("company"):
+        return                         # a real booking: the company pays the supplier and issues the ticket (see /verify)
     held = str(bus.get("hold_until") or "")
     if held and (_now() - timedelta(minutes=PAY_GRACE_MINUTES)).isoformat() > held:
         # paid after the seats were let go: no ticket; the money has to go back (real: a Razorpay refund)
@@ -425,6 +444,23 @@ async def cancel_booking_seats(booking: Dict[str, Any], seats: List[str], *, acc
         raise HTTPException(status_code=409, detail="The operator's refund rules are not known, so the refund can't be worked out. "
                                                     "Cancel only if you accept whatever refund the operator gives.")
     bus = booking["bus"]
+    if bus.get("company"):
+        active = [p["seat"] for p in bus["passengers"] if p.get("status") != "cancelled"]
+        if sorted(seats) != sorted(active):
+            raise HTTPException(status_code=409, detail="This ticket can only be cancelled as a whole: choose all its seats.")
+        owner = await _db().users.find_one({"user_id": booking["user_id"]}, {"_id": 0}) or {}
+        state = await bus_company.cancel(owner, bus["company"]["booking_id"], "Cancelled from the DestinoWay chatbot")
+        changes = bus_company.apply_state(booking, state)
+        changes["bus.cancellations"] = (bus.get("cancellations") or []) + [
+            {"cancellation_id": state.get("cancellationId"), "seats": seats, "refund": q["refund"], "charge": q["charge"],
+             "at": _now().isoformat(), "demo": False}]
+        changes.setdefault("status", "cancelled")
+        changes.setdefault("bus.status", "cancelled")
+        changes.setdefault("bus.passengers", [{**p, "status": "cancelled"} for p in bus["passengers"]])
+        changes["cancelled_at"] = _now().isoformat()
+        await _db().bookings.update_one({"booking_id": booking["booking_id"]}, {"$set": changes})
+        return {"cancellation_id": state.get("cancellationId"), "seats": seats, "refund": q["refund"], "charge": q["charge"],
+                "status": "cancelled", "demo": False}
     cancellation = {
         "cancellation_id": _digits(9), "seats": seats, "refund": q["refund"], "charge": q["charge"],
         "at": _now().isoformat(), "demo": True,
@@ -441,3 +477,64 @@ async def cancel_booking_seats(booking: Dict[str, Any], seats: List[str], *, acc
     await _db().bookings.update_one({"booking_id": booking["booking_id"]}, {"$set": changes})
     return {"cancellation_id": cancellation["cancellation_id"], "seats": seats, "refund": q["refund"], "charge": q["charge"],
             "status": "cancelled" if all_gone else booking.get("status"), "demo": True}
+
+
+# ------------------------------------------------------------------------------------------------ real bookings: pay, verify, refresh
+class VerifyIn(BaseModel):
+    order_id: str = Field(..., max_length=80)
+    payment_id: str = Field(..., max_length=80)
+    signature: str = Field(..., max_length=128)
+
+
+def _company_booking(booking: Dict[str, Any]) -> str:
+    cid = ((booking.get("bus") or {}).get("company") or {}).get("booking_id")
+    if not cid:
+        raise HTTPException(status_code=409, detail="This is a demo booking.")
+    return cid
+
+
+async def _apply(booking: Dict[str, Any], state: Dict[str, Any], detail: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    changes = bus_company.apply_state(booking, state, detail)
+    await _db().bookings.update_one({"booking_id": booking["booking_id"]}, {"$set": changes})
+    fresh = await _db().bookings.find_one({"booking_id": booking["booking_id"]}, {"_id": 0}) or {}
+    return {"booking_id": booking["booking_id"], "status": fresh.get("status"), "bus_status": (fresh.get("bus") or {}).get("status")}
+
+
+@router.post("/buses/book/{booking_id}/pay")
+async def pay_real(booking_id: str, request: Request, user=Depends(_user)):
+    """The company's Razorpay order for a real booking: the page opens Razorpay with these values."""
+    _deps["rate_limit"](f"bus-pay:{_deps['client_ip'](request)}", 10, 60)
+    booking = await _owned(booking_id, user)
+    cid = _company_booking(booking)
+    if booking.get("status") != "pending_payment":
+        raise HTTPException(status_code=409, detail="This booking is not waiting for a payment.")
+    if str(booking["bus"].get("hold_until") or "") <= _now().isoformat():
+        raise HTTPException(status_code=409, detail="The 10 minutes to pay are over. Please choose your seats again.")
+    data = await bus_company.pay_order(user, cid)
+    co = data["checkout"]
+    await _db().bookings.update_one({"booking_id": booking_id}, {"$set": {"bus.company.order_id": co["orderId"]}})
+    if data.get("amount"):
+        await _db().bookings.update_one({"booking_id": booking_id}, {"$set": {"amount_rupees": data["amount"]}})
+    return {"booking_id": booking_id, "key_id": co.get("keyId"), "order_id": co["orderId"], "amount_paise": co.get("amount"),
+            "currency": co.get("currency") or "INR"}
+
+
+@router.post("/buses/book/{booking_id}/verify")
+async def verify_real(booking_id: str, body: VerifyIn, request: Request, user=Depends(_user)):
+    _deps["rate_limit"](f"bus-verify:{_deps['client_ip'](request)}", 20, 60)
+    booking = await _owned(booking_id, user)
+    cid = _company_booking(booking)
+    state = await bus_company.verify(user, cid, body.order_id, body.payment_id, body.signature)
+    detail: Dict[str, Any] = {}
+    if state.get("supplierStatus") == "confirmed":
+        state, detail = await bus_company.refresh(user, cid)
+    return await _apply(booking, state, detail)
+
+
+@router.post("/buses/book/{booking_id}/refresh")
+async def refresh_real(booking_id: str, request: Request, user=Depends(_user)):
+    """A ticket that was still being issued: ask the company again."""
+    _deps["rate_limit"](f"bus-refresh:{_deps['client_ip'](request)}", 20, 60)
+    booking = await _owned(booking_id, user)
+    state, detail = await bus_company.refresh(user, _company_booking(booking))
+    return await _apply(booking, state, detail)
