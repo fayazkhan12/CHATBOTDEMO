@@ -1,0 +1,51 @@
+# Testing copy of the chatbot, built from the `testing` branch (the live one is render.yaml, from `main`).
+# Created in Render as a separate Blueprint (Blueprint file path: render.testing.yaml). The secret settings are copied from the
+# live services by reference (fromService), so no key is written here or typed anywhere.
+services:
+  - type: web
+    name: destinoway-chatbot-api-testing
+    runtime: python
+    plan: free
+    branch: testing
+    rootDir: backend
+    buildCommand: pip install setuptools==80.9.0 && pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: APP_ENV
+        value: production
+      - key: DB_NAME
+        value: destinoway_chatbot_testing      # its own database: test bookings never mix with the live ones
+      - key: AKBAR_API_HOST
+        value: https://api-dev.destinoway.com
+      - key: BUS_REAL_BOOKING
+        value: "1"                             # real bus bookings through the company API (testing only)
+      - key: CORS_ORIGINS
+        value: https://destinoway-chatbot-web-testing.onrender.com
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MONGO_URL
+        fromService: { type: web, name: destinoway-chatbot-api, envVarKey: MONGO_URL }
+      - key: GEMINI_API_KEY
+        fromService: { type: web, name: destinoway-chatbot-api, envVarKey: GEMINI_API_KEY }
+      - key: GEMINI_MODEL
+        fromService: { type: web, name: destinoway-chatbot-api, envVarKey: GEMINI_MODEL }
+
+  - type: web
+    name: destinoway-chatbot-web-testing
+    runtime: static
+    branch: testing
+    rootDir: frontend
+    buildCommand: yarn install && yarn build
+    staticPublishPath: build
+    autoDeploy: true
+    envVars:
+      - key: REACT_APP_BACKEND_URL
+        value: https://destinoway-chatbot-api-testing.onrender.com
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
