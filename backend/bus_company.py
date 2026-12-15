@@ -146,7 +146,7 @@ def apply_state(booking: Dict[str, Any], state: Dict[str, Any], detail: Optional
     pay, supplier = state.get("paymentStatus"), state.get("supplierStatus")
     cancel_status = state.get("cancellationStatus")
     changes: Dict[str, Any] = {"bus.company.state": {k: state.get(k) for k in (
-        "paymentStatus", "supplierStatus", "supplierBookStatus", "supplierPnr", "ticketNumber", "bookingReferenceNo",
+        "bookingId", "paymentStatus", "supplierStatus", "supplierBookStatus", "supplierPnr", "ticketNumber", "bookingReferenceNo",
         "refundId", "cancellationStatus", "cancellationId")}}
     if state.get("amount"):
         changes["amount_rupees"] = state["amount"]
@@ -160,7 +160,10 @@ def apply_state(booking: Dict[str, Any], state: Dict[str, Any], detail: Optional
                   for p in bus.get("passengers") or []]
         changes.update({
             "status": "confirmed", "bus.status": "ticketed", "bus.passengers": people,
-            "bus.ticket": {"pnr": state.get("bookingReferenceNo") or state.get("supplierPnr") or "", "operator_pnr": state.get("supplierPnr"),
+            # the same three numbers the company admin shows, under the company's own names:
+            #   bookingId = DestinoWay's booking ID, supplierPnr = the PNR, bookingReferenceNo = the operator's booking reference
+            "bus.ticket": {"pnr": state.get("supplierPnr") or "", "booking_reference": state.get("bookingReferenceNo") or "",
+                           "company_booking_id": state.get("bookingId") or (bus.get("company") or {}).get("booking_id") or "",
                            "status": state.get("supplierBookStatus") or "", "status_text": "Booked", "demo": False},
         })
     elif pay == "captured" and supplier in ("processing", "pending_confirmation", "unknown"):

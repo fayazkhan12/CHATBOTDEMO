@@ -24,6 +24,14 @@ function BusTicket({ booking, onChanged }) {
   const real = !!bus.company;                     // booked through DestinoWay's own API: a real ticket, cancelled whole
   const pending = real && bus.status === "ticket_pending";
 
+  // a real ticket saved before the company's three numbers were kept: fetch them once from the company
+  useEffect(() => {
+    if (real && ticket && !ticket.company_booking_id && ["confirmed", "paid"].includes(booking.status)) {
+      http.post(`/buses/book/${booking.booking_id}/refresh`).then(() => onChanged()).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booking.booking_id]);
+
   const checkAgain = async () => {
     setBusy(true);
     try {
@@ -70,6 +78,13 @@ function BusTicket({ booking, onChanged }) {
   return (
     <div className="bus-ticket" data-testid="bus-ticket">
       <h3>{ticket ? "Bus ticket" : "Seats held"}{ticket && ticket.pnr ? <> · PNR <code style={{fontFamily:MONO}}>{ticket.pnr}</code></> : null}</h3>
+      {ticket && (ticket.company_booking_id || ticket.booking_reference) ? (
+        <dl className="bus-ticket-ids" data-testid="ticket-ids">
+          {ticket.company_booking_id ? <><dt>DestinoWay booking ID</dt><dd><code style={{fontFamily:MONO}}>{ticket.company_booking_id}</code></dd></> : null}
+          {ticket.pnr ? <><dt>PNR</dt><dd><code style={{fontFamily:MONO}}>{ticket.pnr}</code></dd></> : null}
+          {ticket.booking_reference ? <><dt>Booking reference</dt><dd><code style={{fontFamily:MONO}}>{ticket.booking_reference}</code></dd></> : null}
+        </dl>
+      ) : null}
       {pending ? (
         <div className="dl-note" role="status" data-testid="ticket-pending">
           Payment received. The operator is issuing your ticket; this usually takes a minute.
@@ -149,7 +164,8 @@ function busShareText(booking) {
     seats.length ? `Seats: ${seats.join(", ")}` : "",
     bus.boarding && bus.boarding.name ? `Boarding: ${bus.boarding.time ? `${bus.boarding.time}, ` : ""}${bus.boarding.name}` : "",
     bus.dropping && bus.dropping.name ? `Dropping: ${bus.dropping.name}` : "",
-    `Booking ID: ${booking.booking_id}`,
+    bus.ticket && bus.ticket.booking_reference ? `Booking reference: ${bus.ticket.booking_reference}` : "",
+    `Booking ID: ${(bus.company && bus.company.booking_id) || booking.booking_id}`,
   ].filter(Boolean).join("\n");
 }
 
@@ -205,7 +221,7 @@ export default function BookingConfirm() {
           {confirmed ? <CheckCircle2 size={36}/> : <Clock3 size={36}/>}
         </div>
         <h1 style={{fontFamily:'Jost, sans-serif',fontSize:36,margin:'0 0 8px'}} data-testid="confirm-heading">{cancelled ? "Booking cancelled" : booking.status === "refund_due" ? "Paid too late: refund due" : lapsed ? "Time to pay ran out" : confirmed ? (isDemo ? "Demo booking confirmed!" : "Booking confirmed!") : "Payment pending"}</h1>
-        <p style={{color:'var(--muted)',marginBottom:28}}>Reference <code style={{color:'var(--teal)',fontFamily:MONO}}>{booking.booking_id}</code>{isDemo && <span className="badge-demo" style={{marginLeft:8}} data-testid="confirm-demo-badge">DEMO</span>}</p>
+        <p style={{color:'var(--muted)',marginBottom:28}}>Reference <code style={{color:'var(--teal)',fontFamily:MONO}}>{(booking.bus && booking.bus.company && booking.bus.company.booking_id) || booking.booking_id}</code>{isDemo && <span className="badge-demo" style={{marginLeft:8}} data-testid="confirm-demo-badge">DEMO</span>}</p>
 
         {isDemo && (
           <div className="dl-note dl-demo" style={{textAlign:'left',marginBottom:24}} role="note" data-testid="confirm-demo-note">

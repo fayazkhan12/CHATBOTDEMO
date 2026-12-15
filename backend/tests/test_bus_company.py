@@ -111,7 +111,9 @@ eq((o["key_id"], o["order_id"], o["amount_paise"]), ("rzp_test_company", "order_
 v = c.post(f"/api/buses/book/{bid}/verify", json={"order_id": "order_C1", "payment_id": "pay_1", "signature": "a" * 64}).json()
 eq((v["status"], v["bus_status"]), ("confirmed", "ticketed"), "paid + ticket")
 b = c.get(f"/api/bookings/{bid}").json()
-eq((b["bus"]["ticket"]["pnr"], [p["ticket_number"] for p in b["bus"]["passengers"]], b["bus"]["ticket"]["demo"]), ("BRN555", ["T1", "T2"], False), "real ticket numbers")
+eq((b["bus"]["ticket"]["pnr"], b["bus"]["ticket"]["booking_reference"], b["bus"]["ticket"]["company_booking_id"]),
+   ("OP123", "BRN555", "BUS-0001"), "PNR, booking reference and booking ID as the company admin has them")
+eq(([p["ticket_number"] for p in b["bus"]["passengers"]], b["bus"]["ticket"]["demo"]), (["T1", "T2"], False), "real ticket numbers")
 
 x = c.post(f"/api/buses/book/{bid}/cancel", json={"seats": ["1W"]})
 eq(x.status_code, 409, "company: whole ticket only")
