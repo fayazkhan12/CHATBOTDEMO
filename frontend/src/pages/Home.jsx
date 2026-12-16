@@ -337,6 +337,18 @@ export default function Home() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text, sending, user, voiceOutput]);
 
+  // The website's "Ask AI" button (embed.js: DestinoWayChat.ask): asked here as if typed, from a message or an ?ask= link
+  useEffect(() => {
+    const onAsk = (e) => { if (e && e.detail) sendRef.current(String(e.detail)); };
+    window.addEventListener("dw-ask", onAsk);
+    const q = new URLSearchParams(window.location.search).get("ask");
+    if (q) {
+      window.history.replaceState(null, "", window.location.pathname + (window.location.search.includes("embed=1") ? "?embed=1" : ""));
+      setTimeout(() => sendRef.current(q.slice(0, 500)), 300);
+    }
+    return () => window.removeEventListener("dw-ask", onAsk);
+  }, []);
+
   // ---- hands-free voice mode ----
   const [voiceLang, setVoiceLang] = useState(pickDefaultLang);
   voiceLangRef.current = voiceLang;

@@ -169,11 +169,33 @@ function busShareText(booking) {
   ].filter(Boolean).join("\n");
 }
 
+// Inside the website's chat popup: tell the website a booking was confirmed (embed.js onBooking / "destinoway:booking"),
+// once per booking, so it can refresh its own "My bookings" or show a note.
+function useTellWebsite(booking) {
+  const id = booking && booking.booking_id;
+  const status = booking && booking.status;
+  useEffect(() => {
+    if (!id || typeof window === "undefined" || window.parent === window) return;
+    if (!["confirmed", "paid", "confirmed_demo"].includes(status)) return;
+    const key = `dw_told_${id}`;
+    try { if (window.sessionStorage.getItem(key)) return; window.sessionStorage.setItem(key, "1"); } catch (e) { /* ignore */ }
+    const bus = booking.bus || {};
+    window.parent.postMessage({
+      type: "dw:booking",
+      bookingId: (bus.company && bus.company.booking_id) || id,
+      service: booking.service || (booking.item && booking.item.type) || "",
+      status,
+    }, "*");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, status]);
+}
+
 export default function BookingConfirm() {
   const { bookingId } = useParams();
   const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
+  useTellWebsite(booking);
 
   const load = () => http.get(`/bookings/${bookingId}`).then(({ data }) => setBooking(data)).catch(() => {}).finally(() => setLoading(false));
   useEffect(() => {

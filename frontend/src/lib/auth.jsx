@@ -80,12 +80,20 @@ export function AuthProvider({ children }) {
     const onMessage = (e) => {
       if (e.source !== window.parent || !trustedParent(e.origin)) return;
       const msg = e.data || {};
-      if (msg.type === "dw:token" && typeof msg.token === "string" && msg.token && msg.token !== last) {
+      if (msg.type === "dw:token" && typeof msg.token === "string" && msg.token && (msg.token !== last || window.__dwForceHandoff)) {
         last = msg.token;
-        loginWithWebsiteToken(msg.token).catch(() => { last = ""; });
+        const told = (ok) => window.dispatchEvent(new CustomEvent("dw:handoff-done", { detail: { ok } }));
+        loginWithWebsiteToken(msg.token).then(() => told(true)).catch(() => { last = ""; told(false); });
+      } else if (msg.type === "dw:no-token") {
+        window.dispatchEvent(new CustomEvent("dw:handoff-done", { detail: { ok: false } }));      // the website has no login either
       } else if (msg.type === "dw:logout") {
         last = "";
         logout();
+      } else if (msg.type === "dw:ask" && typeof msg.text === "string" && msg.text.trim()) {
+        // the website's "Ask AI" button: the chat asks it (from the chat page; elsewhere it goes there first)
+        const text = msg.text.trim().slice(0, 500);
+        if (window.location.pathname === "/") window.dispatchEvent(new CustomEvent("dw-ask", { detail: text }));
+        else window.location.assign(`/?embed=1&ask=${encodeURIComponent(text)}`);
       }
     };
     window.addEventListener("message", onMessage);

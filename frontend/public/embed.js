@@ -13,6 +13,11 @@
  * or let the chat ask for it whenever it needs it:
  *   window.DestinoWayChatConfig = { getToken: function () { return localStorage.getItem("accessToken"); } };  // may return a Promise
  * Only the ACCESS token is passed, never the refresh token.
+ *
+ * More:
+ *   DestinoWayChat.ask("Hotels in Jaipur")  opens the chat and asks it (an "Ask AI" button on a hotel or bus page)
+ *   window.DestinoWayChatConfig.onBooking = function (b) { ... }   called when a booking is confirmed in the chat:
+ *     b = { bookingId, service, status }; also sent as the window event "destinoway:booking"
  */
 (function () {
   if (window.__destinoWayChat) return;
@@ -93,22 +98,36 @@
   function send(msg) {
     if (frame && ready && frame.contentWindow) frame.contentWindow.postMessage(msg, origin);
   }
-  function sendToken() {
+  // asked = the chat needs a login now: say "no login" at once instead of leaving it waiting
+  function sendToken(asked) {
     var cfg = window.DestinoWayChatConfig || {};
+    var none = function () { if (asked) send({ type: "dw:no-token" }); };
     if (typeof cfg.getToken === "function") {
       Promise.resolve().then(function () { return cfg.getToken(); }).then(function (t) {
         if (typeof t === "string" && t) { token = t.replace(/^Bearer\s+/i, ""); send({ type: "dw:token", token: token }); }
-      }).catch(function () { /* no login */ });
+        else none();
+      }).catch(none);
     } else if (token) {
       send({ type: "dw:token", token: token });
-    }
+    } else none();
   }
   window.addEventListener("message", function (e) {
     if (!frame || e.source !== frame.contentWindow || e.origin !== origin) return;
     var t = e.data && e.data.type;
-    if (t === "dw:ready") { ready = true; sendToken(); }
-    else if (t === "dw:need-token") sendToken();
+    if (t === "dw:ready") { ready = true; sendToken(); flushAsk(); }
+    else if (t === "dw:need-token") sendToken(true);
+    else if (t === "dw:booking") {
+      var b = { bookingId: String(e.data.bookingId || ""), service: String(e.data.service || ""), status: String(e.data.status || "") };
+      var cfg = window.DestinoWayChatConfig || {};
+      try { if (typeof cfg.onBooking === "function") cfg.onBooking(b); } catch (err) { /* the website's own handler */ }
+      try { window.dispatchEvent(new CustomEvent("destinoway:booking", { detail: b })); } catch (err) { /* old browser */ }
+    }
   });
+
+  var pendingAsk = "";
+  function flushAsk() {
+    if (pendingAsk && ready) { send({ type: "dw:ask", text: pendingAsk }); pendingAsk = ""; }
+  }
 
   function open() {
     if (!frame) {
@@ -152,5 +171,10 @@
       if (token) send({ type: "dw:token", token: token });
     },
     logout: function () { token = ""; send({ type: "dw:logout" }); },
+    ask: function (text) {
+      pendingAsk = String(text || "").slice(0, 500).trim();
+      open();
+      flushAsk();
+    },
   };
 })();
