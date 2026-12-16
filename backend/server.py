@@ -100,9 +100,13 @@ GEMINI_FALLBACK_MODELS: List[str] = []
 for _m in _fb:
     if _m and _m not in GEMINI_FALLBACK_MODELS:
         GEMINI_FALLBACK_MODELS.append(_m)
-genai_client: Optional[genai.Client] = None
-if GEMINI_API_KEY:
-    genai_client = genai.Client(api_key=GEMINI_API_KEY)
+# Several Gemini keys (GEMINI_API_KEY + GEMINI_API_KEYS): when one reaches its limit the next takes over (ai_keys.py)
+try:
+    import ai_keys as _ai_keys
+except ImportError:  # started from the repo root
+    from backend import ai_keys as _ai_keys
+GEMINI_POOL = _ai_keys.KeyPool(_ai_keys.gemini_keys(), lambda k: genai.Client(api_key=k))
+genai_client: Optional[genai.Client] = GEMINI_POOL.clients[0] if len(GEMINI_POOL) else None
 
 AKBAR_HOST = os.environ.get("AKBAR_API_HOST", "").rstrip("/")
 HOTEL_API_BASE = os.environ.get("HOTEL_API_BASE", f"{AKBAR_HOST}/api/v1/hotelSearch")
@@ -2890,10 +2894,31 @@ def _gemini_config(system_text: str, thinking: Any) -> Any:
 
 
 async def _model_text(model_name: str, contents: list, system_text: str) -> str:
+    """One model's reply, with the first Gemini key that is not resting; a key that reaches its limit rests and the next one
+    is asked at once."""
+    ready = GEMINI_POOL.order("chat")
+    if not ready:
+        raise RuntimeError("every Gemini key is resting after reaching its limit")
+    last: Optional[BaseException] = None
+    for i, client in ready:
+        try:
+            return await _model_text_with(client, model_name, contents, system_text)
+        except Exception as exc:
+            if _ai_keys.is_quota(exc):
+                GEMINI_POOL.tire("chat", i, 60)
+            elif _ai_keys.is_key_problem(exc):
+                GEMINI_POOL.tire("chat", i, 900)
+            else:
+                raise
+            last = exc
+    raise last if last else RuntimeError("no Gemini key")
+
+
+async def _model_text_with(client: Any, model_name: str, contents: list, system_text: str) -> str:
     thinking = _thinking_config()
     for attempt_thinking in ([thinking, None] if thinking is not None else [None]):
         try:
-            stream = await genai_client.aio.models.generate_content_stream(
+            stream = await client.aio.models.generate_content_stream(
                 model=model_name, contents=contents, config=_gemini_config(system_text, attempt_thinking))
             out = ""
             async for chunk in stream:
@@ -2946,6 +2971,11 @@ async def _gemini_reply(contents: list, system_text: str) -> str:
     finally:
         for task in pending:
             task.cancel()
+    if _ai_keys.groq_ready():          # every Gemini key and model failed: Groq answers this one (chat only, not the voice)
+        text = await _ai_keys.groq_reply(contents, system_text)
+        if text.strip():
+            logger.info("reply from Groq (Gemini unavailable)")
+            return text
     return ""
 
 
@@ -3139,7 +3169,7 @@ async def chat_stream(req: ChatRequest, request: Request):
     _rate_limit(f"chat:{_client_ip(request)}", 20, 60)
 
     async def generator():
-        if not genai_client:
+        if not genai_client and not _ai_keys.groq_ready():
             reply = "The AI concierge is not available right now."
             yield f"data: {json.dumps({'type': 'token', 'text': reply}, ensure_ascii=False)}\n\n"
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
@@ -3374,7 +3404,7 @@ try:  # a natural spoken voice (Gemini speech); the website falls back to the br
         import voice_tts as _voice_tts
     except ImportError:
         from backend import voice_tts as _voice_tts
-    _voice_tts.setup(client=lambda: genai_client, rate_limit=_rate_limit, client_ip=_client_ip)
+    _voice_tts.setup(client=lambda: genai_client, rate_limit=_rate_limit, client_ip=_client_ip, pool=GEMINI_POOL)
     app.include_router(_voice_tts.router)
 except Exception:
     logger.exception("the natural voice is switched off")

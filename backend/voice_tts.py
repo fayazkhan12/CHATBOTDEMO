@@ -53,10 +53,14 @@ _limit: Optional[Callable[[str, int, int], None]] = None
 _ip: Callable[[Request], str] = lambda request: "unknown"
 
 
-def setup(*, client: Callable[[], Any], rate_limit: Callable[[str, int, int], None], client_ip: Callable[[Request], str]) -> None:
-    """server.py hands over its Gemini client, its rate limiter and its way of telling visitors apart."""
-    global _get_client, _limit, _ip
-    _get_client, _limit, _ip = client, rate_limit, client_ip
+_pool: Any = None          # server.py's Gemini key pool (ai_keys.KeyPool): a key at its limit rests, the next one speaks
+
+
+def setup(*, client: Callable[[], Any], rate_limit: Callable[[str, int, int], None], client_ip: Callable[[Request], str],
+          pool: Any = None) -> None:
+    """server.py hands over its Gemini client (and key pool), its rate limiter and its way of telling visitors apart."""
+    global _get_client, _limit, _ip, _pool
+    _get_client, _limit, _ip, _pool = client, rate_limit, client_ip, pool
 
 
 # ---------------------------------------------------------------- settings
@@ -343,7 +347,27 @@ def _failed(exc: Optional[BaseException]) -> Unavailable:
 
 
 async def _synthesize(prompt: str, voice: str) -> Tuple[bytes, str]:
-    client = _get_client()
+    """The same voice from the next Gemini key when one key has reached its limit; the natural voice pauses only when every
+    key has."""
+    keys = _pool.order("voice") if _pool is not None and len(_pool) else [(0, _get_client())]
+    if not keys:
+        _trip(max(5.0, _pool.all_resting_for("voice")), "quota")
+        raise Unavailable("quota", blocked_for())
+    for n, (i, client) in enumerate(keys):
+        try:
+            return await _synthesize_with(client, prompt, voice)
+        except Unavailable as exc:
+            if getattr(exc, "why", "") in ("quota", "key") and _pool is not None and n + 1 < len(keys):
+                _pool.tire("voice", i, 300 if exc.why == "quota" else 900)
+                _breaker["until"] = 0.0          # the next key is ready: no pause
+                continue
+            if getattr(exc, "why", "") in ("quota", "key") and _pool is not None:
+                _pool.tire("voice", i, 300 if exc.why == "quota" else 900)
+            raise
+    raise Unavailable("busy", 5)
+
+
+async def _synthesize_with(client: Any, prompt: str, voice: str) -> Tuple[bytes, str]:
     order = _good_model[:1] + [m for m in models() if m not in _good_model[:1]]
     started = time.time()
     last: Optional[BaseException] = None
