@@ -660,11 +660,28 @@ async def hotel_price_check(request: Request, body: Dict[str, Any]):
         log.warning("price check http %s", r.status_code)
         return {"available": False, "reason": "unavailable"}
     try:
-        price = clean_price_check(r.json(), f"{ITEM_PREFIX}{hid}", rid)
+        payload = r.json()
     except ValueError:
-        price = None
+        payload = {}
+    price = clean_price_check(payload, f"{ITEM_PREFIX}{hid}", rid)
+    itinerary_id = _text(_d(_d(payload).get("data")).get("itineraryId"), 40)
+    if not price and itinerary_id and re.match(r"^[A-Za-z0-9_-]{6,40}$", itinerary_id):
+        # the company's price check now answers with a draft itinerary; its price and coupons are read from
+        # GET /api/v1/hotelDetails/itinerary/{itineraryId}/pricing (same customer login)
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=8.0)) as client:
+                r2 = await client.get(f"{_host()}/api/v1/hotelDetails/itinerary/{itinerary_id}/pricing",
+                                      headers={"Authorization": f"Bearer {tok}"})
+            if r2.status_code == 200:
+                price = clean_price_check(r2.json(), f"{ITEM_PREFIX}{hid}", rid)
+            else:
+                log.warning("itinerary pricing http %s", r2.status_code)
+        except (httpx.HTTPError, ValueError) as exc:
+            log.warning("itinerary pricing failed: %s", type(exc).__name__)
     if not price:
         return {"available": False, "reason": "unavailable"}
+    if itinerary_id:
+        price["itinerary_id"] = itinerary_id
     out = {"available": True, "price": price}
     if len(_PC_CACHE) > 2000:
         _PC_CACHE.clear()
