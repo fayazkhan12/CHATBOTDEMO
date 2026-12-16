@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createVoiceEngine, VOICE_LANGS, shouldSendUtterance, describeStop, pickDefaultLang, saveLang } from "../lib/voice";
+import { createVoiceEngine, VOICE_LANGS, shouldSendUtterance, describeStop, pickDefaultLang, saveLang, voiceSupported } from "../lib/voice";
 import { resolvePick, hasPickIntent, isStrongReserve } from "../lib/voicecmd";
 import { markVoiceFlow } from "../lib/voicedock";
 import { useNavigate } from "react-router-dom";
@@ -239,7 +239,7 @@ const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onR
 const MAX_AUTO_TURNS = 25;  // after this many turns in a row by voice, the visitor taps the mic again (silence ends it sooner)
 
 // Does the assistant's reply end by asking the visitor something?
-const hasSpeechRecognition = () => typeof window !== "undefined" && !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+const hasSpeechRecognition = () => typeof window !== "undefined" && voiceSupported();
 
 export default function Home() {
   const navigate = useNavigate();

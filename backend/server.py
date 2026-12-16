@@ -3431,6 +3431,16 @@ try:  # a natural spoken voice (Gemini speech); the website falls back to the br
     app.include_router(_voice_tts.router)
 except Exception:
     logger.exception("the natural voice is switched off")
+try:  # speech to text on the server: the mic inside a mobile app (WebView) and in browsers without speech recognition
+    try:
+        import voice_stt as _voice_stt
+    except ImportError:
+        from backend import voice_stt as _voice_stt
+    _voice_stt.setup(client=lambda: genai_client, rate_limit=_rate_limit, client_ip=_client_ip, pool=GEMINI_POOL,
+                     models=lambda: list(GEMINI_FALLBACK_MODELS))
+    app.include_router(_voice_stt.router)
+except Exception:
+    logger.exception("listening on the server is switched off")
 
 _origins =[o.strip() for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
 app.add_middleware(

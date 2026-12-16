@@ -1,4 +1,6 @@
 // Hands-free voice input for DestinoWay.
+import { createRecorderEngine, recorderSupported } from "./recorder.js";
+
 // Wraps the browser SpeechRecognition API: stays on, restarts itself,
 // sends a message after a short pause, pauses while the bot speaks.
 
@@ -34,13 +36,38 @@ export function saveLang(code) {
   try { window.localStorage.setItem(LANG_KEY, code); } catch (e) { /* ignore */ }
 }
 
+// Inside a mobile app the chat runs in a WebView. Android's WebView has no speech recognition, and the iPhone's
+// (WKWebView) shows webkitSpeechRecognition but it never hears anything. There the server listens instead (recorder.js).
+export function isAppWebView(nav, win) {
+  const w = win || (typeof window !== "undefined" ? window : {});
+  const n = nav || w.navigator || {};
+  if (w.ReactNativeWebView || w.flutter_inappwebview || w.webkit?.messageHandlers?.destinoway) return true;
+  const ua = String(n.userAgent || "");
+  if (/;\s*wv\)/.test(ua) || /DestinoWayApp/i.test(ua)) return true;                    // Android WebView, or the app says so
+  if (/(iPhone|iPod|iPad)/i.test(ua) && /AppleWebKit/i.test(ua) && !/Safari\//i.test(ua)) return true;  // iPhone WKWebView
+  return false;
+}
+
+// "server": always record and let the server listen (?mic=server in the URL, or window.DW_MIC = "server", to test it on a computer)
+function micMode() {
+  try {
+    if (window.DW_MIC === "server" || window.DW_MIC === "browser") return window.DW_MIC;
+    const q = new URLSearchParams(window.location.search).get("mic");
+    if (q === "server" || q === "browser") return q;
+  } catch (e) { /* ignore */ }
+  return "";
+}
+
 function getSR() {
   if (typeof window === "undefined") return null;
+  const mode = micMode();
+  if (mode === "server") return null;
+  if (mode !== "browser" && isAppWebView()) return null;
   return window.SpeechRecognition || window.webkitSpeechRecognition || null;
 }
 
 export function voiceSupported() {
-  return !!getSR();
+  return !!getSR() || recorderSupported();
 }
 
 // Phones and tablets. Their recognisers behave differently from desktop Chrome:
@@ -83,7 +110,8 @@ const STOP_MESSAGES = {
   done: "",
   unstable: "Voice input keeps disconnecting on this device. Please type your message, or try Chrome.",
   lang: "This language is not available for voice in this browser. Pick another language.",
-  unsupported: "Voice input is not supported in this browser. Please use Chrome or Edge, or type your message.",
+  unsupported: "Voice input is not supported here. Please type your message.",
+  server: "Voice is busy right now. Please type your message, or try again in a minute.",
 };
 
 export function describeStop(reason) {
@@ -159,7 +187,7 @@ export function createVoiceEngine({
   mobile = isMobileDevice(),
 }) {
   const SR = getSR();
-  if (!SR) return null;
+  if (!SR) return createRecorderEngine({ lang, onInterim, onFinal, onStop, silenceMs, idleMs, resumeDelayMs, once });
   const single = !!(once && mobile);      // one sentence per session (see isMobileDevice)
 
   let curLang = lang || "en-IN";
