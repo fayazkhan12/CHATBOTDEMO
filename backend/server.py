@@ -1458,6 +1458,7 @@ async def travel_search(req: SearchRequest, request: Request):
     for r in results:
         if isinstance(r.get("id"), str) and isinstance(r.get("price"), (int, float)) and r["price"] > 0:
             r["price_token"] = _price_token(r["id"], r["price"])
+    _remember_items(results)       # /travel/detail/{id} answers with this search's card, not an older one with other dates
     return {
         "status": "success", "mode": mode, "service": req.service,
         "results": results, "note": note, "area": req.area if req.service == "hotels" else None,
@@ -1550,6 +1551,28 @@ def _safe_item(it: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         elif isinstance(v, list):
             out[k] = [str(x)[:100] for x in v[:10]]
     return out
+
+
+def _remember_items(results: List[Dict[str, Any]]) -> None:
+    """The cards of a search, kept by id at once (memory) and in the database (in the background)."""
+    now = time.time()
+    if len(_MEM_ITEMS) > 5000:     # bounded, as in /travel/cache
+        for k in [k for k, v in _MEM_ITEMS.items() if v[0] <= now]:
+            _MEM_ITEMS.pop(k, None)
+        while len(_MEM_ITEMS) > 4000:
+            _MEM_ITEMS.pop(next(iter(_MEM_ITEMS)), None)
+    safes = [x for x in (_safe_item(it) for it in (results or [])[:50]) if x]
+    for safe in safes:
+        _MEM_ITEMS[safe["id"]] = (now + _MEM_TTL, safe)
+
+    async def _save() -> None:
+        try:
+            for safe in safes:
+                await db.search_items.update_one({"id": safe["id"]}, {"$set": safe}, upsert=True)
+        except Exception as exc:
+            logger.warning("db cache skipped (memory copy kept): %s", type(exc).__name__)
+    if safes:
+        _spawn(_save())
 
 
 @api.post("/travel/cache")
