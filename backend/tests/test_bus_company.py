@@ -75,6 +75,7 @@ c = TestClient(server.app)
 
 r = c.post("/api/travel/search", json={"service": "buses", "origin": "Ernakulam", "destination": "Thrissur", "start_date": DAY, "end_date": DAY, "travellers": 2}).json()
 bus = r["results"][0]
+eq(c.get(f"/api/travel/detail/{bus['id']}").json().get("journey_date"), DAY, "a search keeps its own cards: details by id at once")
 c.post("/api/travel/cache", json=r["results"])
 ref = {k: bus[k] for k in ("tui", "bus_service_id", "journey_date", "provider_code")}
 d = c.post("/api/buses/live/detail", json=ref).json()
