@@ -275,9 +275,17 @@ export function noteSelection(sel) {
 // ------------------------------------------------------------------ search
 const HINGLISH = /\b(hai|hain|hoon|chahiye|chahie|chaiye|chhaiye|dikhao|dikha|dikhate|dikhata|mujhe|kya|nahi|nhi|karo|kro|batao|bataiye|mein|wala|wale|liye|kaise|kitna|kitne|kitni|aur|bhi|theek|thik|sahi|raha|rahe|rahi|dhoondh|dhundh|aap|aapka|aapke|kijiye|dijiye|bilkul|zaroor|sasta|madhyam|abhi|aaj|chaliye|accha|achha|acha|rukna|rukenge|honge|hoga|raat|kahan|kaunsi|kaunse)\b/i;
 
+// the scripts of the other languages a visitor can pick (Devanagari is Hindi, or Marathi when Marathi was picked)
+const SCRIPT_LANGS = [
+  ["bn", /[\u0980-\u09FF]/], ["pa", /[\u0A00-\u0A7F]/], ["gu", /[\u0A80-\u0AFF]/], ["ta", /[\u0B80-\u0BFF]/],
+  ["te", /[\u0C00-\u0C7F]/], ["kn", /[\u0C80-\u0CFF]/], ["ml", /[\u0D00-\u0D7F]/],
+];
+const OTHER_LANGS = ["mr", "bn", "pa", "gu", "ta", "te", "kn", "ml"];
+
 const uiLang = (text) => {
   const t = text || "";
-  if (/[ऀ-ॿ]/.test(t)) return "hi";
+  for (const [code, rx] of SCRIPT_LANGS) if (rx.test(t)) return code;
+  if (/[ऀ-ॿ]/.test(t)) return getChatLang() === "mr" ? "mr" : "hi";
   if (HINGLISH.test(t)) return "hinglish";
   return "en";
 };
@@ -296,7 +304,8 @@ function chatLang(replyText) {
       if (l !== "en") return l;
     }
   }
-  return "en";
+  const picked = getChatLang();
+  return OTHER_LANGS.includes(picked) ? picked : "en";      // speech typed out in English letters: the picked language stays
 }
 
 export async function runSearch(intent, replyId) {

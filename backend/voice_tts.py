@@ -147,9 +147,11 @@ def directive(code: str, name: str) -> str:
         return f"Say this in natural Hinglish {_SPEAKER}, pronouncing the Hindi words the way a native Hindi speaker does, {_TONE}"
     if code == "en":
         return f"Say this in Indian English {_SPEAKER}, {_TONE}"
-    if code in ("hi", "mr"):
+    if code == "hi":
         return f"Say this in natural, fluent {name} {_SPEAKER}, {_TONE}"
-    return f"Say this in natural, fluent {name} {_SPEAKER}, {_TONE}"
+    # Marathi, Tamil, Bengali...: the same woman, but every word pronounced the way a native speaker says it
+    return (f"Say this in natural, fluent {name} as the same young Indian woman, pronouncing every word the way a native "
+            f"{name} speaker does, {_TONE}")
 
 
 _TAG = re.compile(r"<[^>]*>")

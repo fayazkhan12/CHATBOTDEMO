@@ -1094,6 +1094,18 @@ FIXED = {
 }
 
 
+try:  # the same replies in Marathi, Bengali, Punjabi, Gujarati, Tamil, Telugu, Kannada and Malayalam
+    from fixed_langs import MORE as _MORE
+except ImportError:
+    from backend.fixed_langs import MORE as _MORE
+for _lg, _texts in _MORE.items():
+    for _k, _t in _texts.items():
+        if _k in FIXED:
+            FIXED[_k][_lg] = _t
+
+LANG_CODES = ("en", "hinglish", "hi", "mr", "bn", "pa", "gu", "ta", "te", "kn", "ml")
+
+
 def fixed(key: str, lang: str) -> str:
     table = FIXED[key]
     return table.get(lang) or table["en"]

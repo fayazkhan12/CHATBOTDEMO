@@ -225,7 +225,7 @@ class SearchRequest(BaseModel):
     budget_min: Optional[float] = Field(None, gt=0, le=10_000_000)  # lowest total price in INR (a range "5000 to 9000 a night")
     budget_tier: Optional[Literal["low", "medium", "high"]] = None
     area: Optional[str] = Field(None, max_length=80)  # neighbourhood / landmark / station inside the city
-    lang: Optional[Literal["en", "hinglish", "hi"]] = None   # the language of the chat, for the notes written here
+    lang: Optional[Literal["en", "hinglish", "hi", "mr", "bn", "pa", "gu", "ta", "te", "kn", "ml"]] = None   # the language of the chat, for the notes written here
     # hotel filters, passed on to the company's results API (see chat_memory.clean_filters)
     stars: Optional[List[int]] = Field(None, max_length=5)
     free_cancel: Optional[bool] = None
@@ -2354,7 +2354,7 @@ def _budget_step(trip: Optional[Dict[str, Any]], results: Optional[Dict[str, Any
     "shall I look a little higher?"): the next search, and the line that goes with it. None when there is nothing to step."""
     if not trip or trip.get("service") != "hotels" or not results or results.get("service") != "hotels":
         return None
-    today_none = {cmem.fixed("hotels_none_today", lg) for lg in ("en", "hinglish", "hi")}
+    today_none = {cmem.fixed("hotels_none_today", lg) for lg in cmem.LANG_CODES}
     if not results.get("items") and str(results.get("note") or "").strip() in today_none:
         start, end = _parse_day(trip.get("start_date")), _parse_day(trip.get("end_date"))
         if start and end and end > start:             # "kal se dekhun?" - "haan": the same stay, one day later
@@ -3006,7 +3006,38 @@ def _lang_code(current: str, previous: List[str], picked: str = "") -> str:
     lang = _reply_language(current, previous, picked)
     if not lang:
         return "en"
-    return "hinglish" if lang.startswith("Hinglish") else "hi" if lang.startswith("Hindi") else "en"
+    for code, label in _PICKED_LANG.items():
+        if lang == label:
+            return code
+    return "en"
+
+
+# Answers the server writes itself (a ticket, a bus or room comparison) exist in English, Hinglish and Hindi. For the other
+# languages a visitor can pick, the finished answer is put into that language by the model; numbers, names and codes stay.
+_TRANSLATED: Dict[Tuple[str, str], str] = {}
+
+
+async def _in_language(text: str, lang: str) -> str:
+    if not text or lang in ("en", "hinglish", "hi") or lang not in _PICKED_LANG:
+        return text
+    key = (lang, text)
+    if key in _TRANSLATED:
+        return _TRANSLATED[key]
+    label = _PICKED_LANG[lang]
+    system = (f"Translate the travel assistant's message into {label}. Keep every number, price, date, time, PNR, booking ID, "
+              "seat number, bus or hotel name and place name exactly as written. Answer with the translation only.")
+    contents = [genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=text)])]
+    try:
+        out = (await asyncio.wait_for(_model_text(GEMINI_MODEL, contents, system), timeout=12)).strip()
+    except Exception as exc:
+        logger.warning("answer left in English (%s): %s", lang, type(exc).__name__)
+        return text
+    if not out:
+        return text
+    if len(_TRANSLATED) > 500:
+        _TRANSLATED.clear()
+    _TRANSLATED[key] = out
+    return out
 
 
 _BG_TASKS: set = set()
@@ -3209,7 +3240,7 @@ async def chat_stream(req: ChatRequest, request: Request):
         lang = _lang_code(user_text, history_users, req.language)
 
         # a booked bus ticket: "meri ticket dikhao", "seat 2 cancel karo" (and the yes / no to the refund it was told)
-        ticket_text = await _ticket_text(request, user_text, lang)
+        ticket_text = await _in_language(await _ticket_text(request, user_text, lang), lang)
         if ticket_text:
             yield f"data: {json.dumps({'type': 'token', 'text': ticket_text}, ensure_ascii=False)}\n\n"
             _spawn(_log_chat(user_text, ticket_text, req.language))
@@ -3229,7 +3260,7 @@ async def chat_stream(req: ChatRequest, request: Request):
         # sees room prices, so it can not get them wrong)
         two = chat_bus.compare_request(results, user_text)      # "pehli aur dusri compare karo": from the cards on screen
         if two:
-            text_out = chat_bus.compare_reply(two[0], two[1], lang)
+            text_out = await _in_language(chat_bus.compare_reply(two[0], two[1], lang), lang)
             yield f"data: {json.dumps({'type': 'token', 'text': text_out}, ensure_ascii=False)}\n\n"
             _spawn(_log_chat(user_text, text_out, req.language))
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
@@ -3237,7 +3268,7 @@ async def chat_stream(req: ChatRequest, request: Request):
 
         bus_q = chat_bus.bus_request(results, user_text, selection)
         if bus_q:
-            text_out = await _bus_text(bus_q[0], bus_q[1], lang)
+            text_out = await _in_language(await _bus_text(bus_q[0], bus_q[1], lang), lang)
             yield f"data: {json.dumps({'type': 'token', 'text': text_out}, ensure_ascii=False)}\n\n"
             _spawn(_log_chat(user_text, text_out, req.language))
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"
@@ -3245,7 +3276,7 @@ async def chat_stream(req: ChatRequest, request: Request):
 
         asked = chat_rooms.rooms_request(results, user_text, selection)
         if asked:
-            text_out = await _rooms_text(asked, lang)
+            text_out = await _in_language(await _rooms_text(asked, lang), lang)
             yield f"data: {json.dumps({'type': 'token', 'text': text_out}, ensure_ascii=False)}\n\n"
             _spawn(_log_chat(user_text, text_out, req.language))
             yield f"data: {json.dumps({'type': 'done'}, ensure_ascii=False)}\n\n"

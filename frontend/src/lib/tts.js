@@ -145,16 +145,28 @@ const GAP_MS = 140;      // the breath between two sentences
 export function voiceEngine() { return engine; }
 
 // Speaks the sentences one after the other with the device's own voice. Returns false (after finish(false)) when it can not.
-function runDevice(chunks, lang, preferred, me, finish, started) {
-  if (!canSpeak()) { finish(false); return false; }
-  const synth = window.speechSynthesis;
+function deviceVoiceFor(lang) {
+  if (!canSpeak()) return { ok: false, voice: null };
   let voices = [];
-  try { voices = synth.getVoices() || []; } catch (e) { voices = []; }
+  try { voices = window.speechSynthesis.getVoices() || []; } catch (e) { voices = []; }
   const steady = steadyVoice(voices);
   const voice = (lang.base === "en" || (lang.base === "hi" && steady && /^hi/i.test(steady.lang)))
     ? steady                                       // English, Hinglish and Hindi: the same voice, the same accent, every time
     : pickVoice(voices, lang.tag, lang.base);      // Tamil, Bengali...: only a voice of that language can read the script
-  if (lang.base !== "en" && voices.length && !voice) { finish(false); return false; }   // no voice for this language on this device
+  return { ok: !(lang.base !== "en" && voices.length && !voice), voice };
+}
+
+// Whether this device has its own voice for the language. A laptop usually has none for Tamil, Punjabi, Malayalam...:
+// there only the natural voice can speak, so it is never swapped for the device voice.
+export function deviceCanSpeak(lang) {
+  return deviceVoiceFor(lang).ok;
+}
+
+function runDevice(chunks, lang, preferred, me, finish, started) {
+  if (!canSpeak()) { finish(false); return false; }
+  const synth = window.speechSynthesis;
+  const { ok, voice } = deviceVoiceFor(lang);
+  if (!ok) { finish(false); return false; }   // no voice for this language on this device
   let i = 0;
   const next = () => {
     if (me.dead) return;
@@ -201,7 +213,8 @@ function runNatural(chunks, lang, preferred, who, me, finish, started) {
   };
   let i = 0;
   const device = async (from) => {
-    deviceUntil = Date.now() + STICKY_DEVICE_MS;      // the next replies stay in this voice for a while (see NATURAL_SPLIT)
+    // the next replies stay in this voice for a while (see NATURAL_SPLIT), but only in a language the device can speak
+    if (deviceCanSpeak(lang)) deviceUntil = Date.now() + STICKY_DEVICE_MS;
     await waitForCue();                  // a "hmm" that is still playing is not talked over
     if (!me.dead) runDevice(chunks.slice(from), lang, preferred, me, finish, started);
   };
@@ -213,7 +226,8 @@ function runNatural(chunks, lang, preferred, who, me, finish, started) {
     let clip = await ensure(i);
     if (me.dead) return;
     // the reply already started in the natural voice: one more try before another voice takes over halfway through the answer
-    if (!clip && i > 0 && naturalVoiceAvailable()) {
+    // in a language the device can not speak (Tamil, Punjabi... on a laptop) there is no other voice: try again too
+    if (!clip && (i > 0 || !deviceCanSpeak(lang)) && naturalVoiceAvailable()) {
       clip = await fetchClip(chunks[i], { lang: preferred || lang.tag, gender: who, timeoutMs: 12000, signal: me.ctrl ? me.ctrl.signal : undefined });
       if (me.dead) return;
     }
@@ -277,7 +291,7 @@ export function speak(text, { onEnd, onStart, preferred, gender } = {}) {
   if (!body) { finish(false); return false; }
   const lang = replyLanguage(body, preferred);
   current = me;
-  if (naturalVoiceNow()) {
+  if (naturalVoiceNow() || (naturalVoiceAvailable() && !deviceCanSpeak(lang))) {
     const pieces = lines.reduce((all, line) => all.concat(splitForSpeech(line, NATURAL_SPLIT)), []);
     runNatural(pieces, lang, preferred, gender || getVoiceGender(), me, finish, started);
     return true;
@@ -312,9 +326,18 @@ export function prefetchSpeech(texts, { preferred, gender } = {}) {
 const CUES = {
   en: ["Hmm, one second.", "Okay, let me check.", "Sure, just a moment."],
   hi: ["हम्म, एक सेकंड।", "ठीक है, बस एक मिनट।", "जी, बस एक पल।"],
+  mr: ["हम्म, एक सेकंद.", "ठीक आहे, बघते.", "हो, एक मिनिट."],
+  bn: ["হুম, এক সেকেন্ড।", "ঠিক আছে, দেখছি।", "হ্যাঁ, এক মিনিট।"],
+  pa: ["ਹੰਮ, ਇੱਕ ਸਕਿੰਟ।", "ਠੀਕ ਹੈ, ਦੇਖਦੀ ਹਾਂ।", "ਜੀ, ਬੱਸ ਇੱਕ ਮਿੰਟ।"],
+  gu: ["હમ્મ, એક સેકન્ડ.", "સારું, જોઉં છું.", "હા, બસ એક મિનિટ."],
+  ta: ["ம்ம், ஒரு நொடி.", "சரி, பார்க்கிறேன்.", "ஆம், ஒரு நிமிடம்."],
+  te: ["హ్మ్, ఒక్క సెకను.", "సరే, చూస్తున్నాను.", "అవును, ఒక్క నిమిషం."],
+  kn: ["ಹ್ಮ್, ಒಂದು ಸೆಕೆಂಡ್.", "ಸರಿ, ನೋಡುತ್ತೇನೆ.", "ಹೌದು, ಒಂದು ನಿಮಿಷ."],
+  ml: ["ഹ്മ്, ഒരു സെക്കൻഡ്.", "ശരി, നോക്കട്ടെ.", "അതെ, ഒരു മിനിറ്റ്."],
 };
-const cueSet = (preferred) => (norm(preferred).startsWith("hi") ? "hi" : "en");
-const cueLang = (set) => (set === "hi" ? "hi-IN" : "en-IN");
+// the "hmm" is in the visitor's language: Hindi, Marathi, Tamil...; English (and Hinglish, which listens as en-IN) otherwise
+const cueSet = (preferred) => { const b = norm(preferred).slice(0, 2); return CUES[b] ? b : "en"; };
+const cueLang = (set) => `${set}-IN`;
 const cue = { playing: false, done: Promise.resolve(), release: () => {}, last: -1, cool: 0 };
 
 function waitForCue() {
