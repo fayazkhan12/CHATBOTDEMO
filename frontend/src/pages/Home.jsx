@@ -393,6 +393,7 @@ export default function Home() {
     const t = (preset ?? text).trim();
     if (!t || sending) return;
     voiceModeRef.current = fromVoice;
+    if (voiceOutput) unlockAudio();      // the tap or Enter that sends lets the browser play the spoken reply that follows
     setText("");
     const gender = getVoiceGender();
     // the answer takes a moment (the model thinks, then the natural voice makes the sound): a short "hmm, one second" instead of
@@ -400,7 +401,8 @@ export default function Home() {
     const cueTimer = fromVoice && voiceOutput ? setTimeout(() => playThinkingCue({ preferred: voiceLangRef.current, gender }), 900) : null;
     // the reply is spoken the moment it is final, not after the (slow) hotel search that follows it
     const hear = (clean) => {
-      if (!(voiceModeRef.current && voiceOutput && clean)) { clearTimeout(cueTimer); return; }
+      // with the voice on (the speaker button), every reply is spoken in the chat's language: typed, tapped or said
+      if (!(voiceOutput && clean)) { clearTimeout(cueTimer); return; }
       const id = speakIdRef.current + 1;
       speakIdRef.current = id;
       setSpeakingReply(true);
@@ -417,7 +419,7 @@ export default function Home() {
         },
       });
     };
-    const out = await sendMessage(t, { userName: user?.name || null, voice: fromVoice && voiceOutput ? gender : null, onReply: hear });
+    const out = await sendMessage(t, { userName: user?.name || null, voice: voiceOutput ? gender : null, onReply: hear });
     if (!out || out.pick) clearTimeout(cueTimer);        // nothing to wait for (a card was picked, or the chat was busy)
     if (out && out.pick) {          // "open the second one", typed
       openCardRef.current(out.pick);
