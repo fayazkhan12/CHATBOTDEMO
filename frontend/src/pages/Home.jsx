@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createVoiceEngine, VOICE_LANGS, shouldSendUtterance, describeStop, pickDefaultLang, saveLang, voiceSupported } from "../lib/voice";
+import { createVoiceEngine, VOICE_LANGS, shouldSendUtterance, pickDefaultLang, saveLang, voiceSupported } from "../lib/voice";
 import { resolvePick, hasPickIntent, isStrongReserve } from "../lib/voicecmd";
 import { markVoiceFlow } from "../lib/voicedock";
 import { useNavigate } from "react-router-dom";
@@ -9,7 +9,8 @@ import { http } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useChat, setMessages, getChatLang, setChatLang, sendMessage, loadMore as storeLoadMore, retrySearch, clearChat, undoClear, setOwner, noteSelection, selectionFromItem, visibleCards } from "../lib/chatstore";
 import { rideUrl } from "../lib/rides";
-import { perNightLine, stayLabel, money, clockTime } from "../lib/format";
+import { money, clockTime } from "../lib/format";
+import { t, stopText, perNightText, stayText } from "../lib/i18n";
 import { speak, stopSpeaking as cancelSpeech, unlockAudio, playThinkingCue, prefetchCues, getVoiceGender } from "../lib/tts";
 
 // The language picked at the start: what the mic listens for (voice) and the line the assistant answers with.
@@ -159,18 +160,18 @@ const SEARCH_LABELS = {
 };
 
 const QUICK_STARTERS = [
-  { label: "Hotels in Jaipur", icon: Hotel },
-  { label: "Delhi to Goa flight", icon: Plane },
-  { label: "Mumbai to Pune bus", icon: BusFront },
-  { label: "Bike ride in Jaipur", icon: Bike },
-  { label: "Airport cab Bangalore", icon: Car },
-  { label: "Order milk and bread", icon: ShoppingBag },
+  { key: "s0", label: "Hotels in Jaipur", icon: Hotel },
+  { key: "s1", label: "Delhi to Goa flight", icon: Plane },
+  { key: "s2", label: "Mumbai to Pune bus", icon: BusFront },
+  { key: "s3", label: "Bike ride in Jaipur", icon: Bike },
+  { key: "s4", label: "Airport cab Bangalore", icon: Car },
+  { key: "s5", label: "Order milk and bread", icon: ShoppingBag },
 ];
 
 const INR = (n) => money(n);
 
 // The fares for a ride the visitor asked for in the chat. Tapping a vehicle opens the ride screen with it chosen.
-function RideQuote({ ride, onOpen }) {
+function RideQuote({ ride, onOpen, lang }) {
   const shown = ride.options.filter((o) => o.available);
   const wanted = ride.vehicle && ride.vehicle !== "any" ? ride.vehicle : "";
   const list = (wanted
@@ -186,16 +187,16 @@ function RideQuote({ ride, onOpen }) {
         <ArrowRight size={13} />
         <span title={ride.drop.name}>{ride.drop.name}</span>
       </div>
-      <small className="ride-quote-meta">{ride.distance_km} km · about {ride.duration_min} min{ride.surge ? ` · ${ride.surge.label}` : ""}{ride.when && ride.when !== "now" ? " · scheduled" : ""}</small>
-      {rows.length === 0 && <small>No vehicle is available for this trip. Try a closer drop place.</small>}
+      <small className="ride-quote-meta">{ride.distance_km} km · {t(lang, "about", { m: ride.duration_min })}{ride.surge ? ` · ${ride.surge.label}` : ""}{ride.when && ride.when !== "now" ? ` · ${t(lang, "scheduled")}` : ""}</small>
+      {rows.length === 0 && <small>{t(lang, "noVehicle")}</small>}
       {rows.map((o) => (
         <button key={o.key} className="ride-quote-row" onClick={() => onOpen(o.key)} data-testid={`chat-ride-${o.key}`}>
-          <span className="ride-quote-name">{o.name}<small>{o.eta_min} min away · {o.seats} seat{o.seats > 1 ? "s" : ""}</small></span>
+          <span className="ride-quote-name">{o.name}<small>{t(lang, "minAway", { m: o.eta_min })} · {t(lang, o.seats > 1 ? "seats" : "seat", { n: o.seats })}</small></span>
           <strong>{INR(o.fare)}</strong>
         </button>
       ))}
-      <small className="ride-quote-note">Demo ride: no real driver is sent.</small>
-      <button className="inline-cta" onClick={() => onOpen(wanted && rows[0] ? rows[0].key : "")} data-testid="chat-ride-open">Choose and book <ArrowRight size={12} /></button>
+      <small className="ride-quote-note">{t(lang, "demoRide")}</small>
+      <button className="inline-cta" onClick={() => onOpen(wanted && rows[0] ? rows[0].key : "")} data-testid="chat-ride-open">{t(lang, "chooseBook")} <ArrowRight size={12} /></button>
     </div>
   );
 }
@@ -220,7 +221,7 @@ function CardPhoto({ card }) {
 }
 
 // A grocery list from the chat: what was found on the shelf. One tap puts it all in the cart and opens the store.
-function GroceryChat({ grocery, onOpen }) {
+function GroceryChat({ grocery, onOpen, lang }) {
   const items = grocery.items || [];
   const total = items.reduce((a, i) => a + i.price * i.qty, 0);
   return (
@@ -231,17 +232,17 @@ function GroceryChat({ grocery, onOpen }) {
           <b>{INR(i.price * i.qty)}</b>
         </div>
       ))}
-      {grocery.missing && grocery.missing.length > 0 && <small className="ride-quote-note" data-testid="chat-gr-missing">Not found: {grocery.missing.join(", ")}</small>}
-      <small className="ride-quote-note">Demo store: nothing is delivered or charged.</small>
-      <button className="inline-cta" onClick={() => onOpen(items)} data-testid="chat-gr-open">{items.length ? `Add to cart · ${INR(total)}` : "Browse the store"} <ArrowRight size={12} /></button>
+      {grocery.missing && grocery.missing.length > 0 && <small className="ride-quote-note" data-testid="chat-gr-missing">{t(lang, "notFound")} {grocery.missing.join(", ")}</small>}
+      <small className="ride-quote-note">{t(lang, "demoStore")}</small>
+      <button className="inline-cta" onClick={() => onOpen(items)} data-testid="chat-gr-open">{items.length ? `${t(lang, "addToCart")} · ${INR(total)}` : t(lang, "browse")} <ArrowRight size={12} /></button>
     </div>
   );
 }
 
-const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onRetry }) => (
+const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onRetry, uiLang = "en", lang = msg.lang || uiLang }) => (
   <div className={`chat-row ${msg.role}`} data-testid={`chat-row-${msg.role}`}>
     <div className="chat-avatar-lg">
-      {msg.role === "assistant" ? <Sparkles size={16} /> : <span>You</span>}
+      {msg.role === "assistant" ? <Sparkles size={16} /> : <span>{t(uiLang, "you")}</span>}
     </div>
     <div className="chat-bubble-wrap">
       <div className="chat-bubble-lg">
@@ -255,14 +256,14 @@ const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onR
       )}
       {msg.interrupted && !msg.searching && !msg.cards?.length && !msg.ride && (
         <div className="chat-status" data-testid="chat-interrupted">
-          <small>This search was interrupted.</small>
-          <button className="inline-cta" onClick={() => onRetry(msg)} data-testid="chat-search-again"><RotateCcw size={12}/> Search again</button>
+          <small>{t(lang, "interrupted")}</small>
+          <button className="inline-cta" onClick={() => onRetry(msg)} data-testid="chat-search-again"><RotateCcw size={12}/> {t(lang, "searchAgain")}</button>
         </div>
       )}
       {msg.cardsDropped && !msg.cards?.length && msg.search && (
         <div className="chat-status" data-testid="chat-cards-dropped">
-          <small>Old results are not stored. </small>
-          <button className="inline-cta" onClick={() => onRetry(msg)}><RotateCcw size={12}/> Show again</button>
+          <small>{t(lang, "oldResults")} </small>
+          <button className="inline-cta" onClick={() => onRetry(msg)}><RotateCcw size={12}/> {t(lang, "showAgain")}</button>
         </div>
       )}
       {msg.noResults && (
@@ -270,8 +271,8 @@ const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onR
           <small>{msg.note || (SEARCH_LABELS[msg.lang] || SEARCH_LABELS.en).none}</small>
         </div>
       )}
-      {msg.grocery && <GroceryChat grocery={msg.grocery} onOpen={onOpenGrocery} />}
-      {msg.ride && <RideQuote ride={msg.ride} onOpen={(vehicle) => onOpenRide(msg.ride, vehicle)} />}
+      {msg.grocery && <GroceryChat grocery={msg.grocery} onOpen={onOpenGrocery} lang={lang} />}
+      {msg.ride && <RideQuote ride={msg.ride} lang={lang} onOpen={(vehicle) => onOpenRide(msg.ride, vehicle)} />}
       {msg.cards?.length > 0 && msg.note && (
         <div className="chat-status" data-testid="chat-search-note"><small>{msg.note}</small></div>
       )}
@@ -284,15 +285,15 @@ const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onR
             <article key={card.id} className="inline-card" onClick={() => onOpenCard(card)} data-testid={`inline-card-${card.id}`}>
               <CardPhoto card={card}/>
               <div className="inline-body">
-                <span className="inline-type">{card.type}{card.mode !== "LIVE" && <em className="demo-chip">Demo</em>}</span>
+                <span className="inline-type">{t(lang, card.type)}{card.mode !== "LIVE" && <em className="demo-chip">{t(lang, "demo")}</em>}</span>
                 <h4>{card.title}</h4>
                 <small>{card.brand}</small>
-                {perNightLine(card) ? <small className="per-night" data-testid="per-night">{perNightLine(card)}</small> : null}
+                {perNightText(lang, card, money) ? <small className="per-night" data-testid="per-night">{perNightText(lang, card, money)}</small> : null}
                 {tripLine(card) ? <small className="per-night" data-testid="trip-line">{tripLine(card)}</small> : null}
                 {card.type === "bus" && (card.meta || []).length ? <small className="trip-tags">{card.meta.slice(0, 3).join(" · ")}</small> : null}
                 <div className="inline-footer">
-                  <strong>{money(card.price)}{stayLabel(card) ? <span className="stay-label" data-testid="stay-total">{stayLabel(card)}</span> : null}</strong>
-                  <button className="inline-cta" data-testid={`inline-book-${card.id}`}>View <ArrowRight size={12}/></button>
+                  <strong>{money(card.price)}{stayText(lang, card) ? <span className="stay-label" data-testid="stay-total">{stayText(lang, card)}</span> : null}</strong>
+                  <button className="inline-cta" data-testid={`inline-book-${card.id}`}>{t(lang, "view")} <ArrowRight size={12}/></button>
                 </div>
               </div>
             </article>
@@ -330,6 +331,7 @@ const hasSpeechRecognition = () => typeof window !== "undefined" && voiceSupport
 
 export default function Home() {
   const navigate = useNavigate();
+  const uiLRef = useRef("en");               // the picked language, for lines set from callbacks (mic notes)
   const { user, loading: authLoading } = useAuth();
   const chat = useChat();
   const messages = chat.messages;
@@ -383,7 +385,7 @@ export default function Home() {
     voiceSessionRef.current = false;
     cancelSpeech();
     if (clearChat()) {
-      toast("New chat started", { action: { label: "Undo", onClick: () => undoClear() }, duration: 6000 });
+      toast(t(uiL, "newChatDone"), { action: { label: t(uiL, "undo"), onClick: () => undoClear() }, duration: 6000 });
     }
   };
 
@@ -454,7 +456,7 @@ export default function Home() {
 
   const onVoiceFinal = useCallback((said) => {
     if (!shouldSendUtterance(said, chatActiveRef.current)) {
-      setVoiceNote("I did not catch that. Tap the mic and try again.");
+      setVoiceNote(t(uiLRef.current, "didNotCatch"));
       return;
     }
     const pick = resolvePick(said, lastCardsRef.current);
@@ -464,7 +466,7 @@ export default function Home() {
       return;
     }
     if (lastCardsRef.current.length && hasPickIntent(said)) {
-      setVoiceNote("I could not tell which one. Say first, second, third, or the hotel name.");
+      setVoiceNote(t(uiLRef.current, "whichOne"));
       return;
     }
     if (sendingRef.current) {
@@ -488,7 +490,7 @@ export default function Home() {
     if (reason !== "done") { pendingVoice.current = ""; voiceSessionRef.current = false; }   // silence, errors and the stop button end voice mode
     setListening(false);
     setInterim("");
-    if (reason !== "done") setVoiceNote(reason ? describeStop(reason) : "");
+    if (reason !== "done") setVoiceNote(reason ? stopText(uiLRef.current, reason) : "");
   }, []);
 
   const startListening = useCallback(() => {
@@ -501,7 +503,7 @@ export default function Home() {
       once: true,
       idleMs: 12000,
     });
-    if (!eng) { voiceSessionRef.current = false; setVoiceNote(describeStop("unsupported")); return; }
+    if (!eng) { voiceSessionRef.current = false; setVoiceNote(stopText(uiLRef.current, "unsupported")); return; }
     voiceRef.current = eng;
     eng.start();
     setListening(true);
@@ -553,6 +555,10 @@ export default function Home() {
   };
 
   const [chatLang, setChatLangState] = useState(getChatLang);
+  const uiL = chatLang || "en";                 // every line on this screen is in the picked language
+  uiLRef.current = uiL;
+  // the mic recording on the server's side says "Hearing you..." / "Understanding...": shown in the chat's language
+  const interimText = (v) => (v === "Hearing you..." ? t(uiL, "hearing") : v === "Understanding..." ? t(uiL, "understanding") : v);
   // the visitor picks a language: the mic listens for it, and the answer (on screen and spoken) is in it
   const pickLanguage = (pick) => {
     setChatLang(pick.code);
@@ -596,34 +602,34 @@ export default function Home() {
             <div className="agent-name">DestinoWay AI</div>
             <div className="agent-status">
               <span className="voice-who" data-testid="voice-status">
-                AI assistant{voiceOutput && engine ? ` · ${engine === "natural" ? "natural" : "device"} voice` : ""}
+                {t(uiL, "aiAssistant")}{voiceOutput && engine ? ` · ${t(uiL, engine === "natural" ? "naturalVoice" : "deviceVoice")}` : ""}
               </span>
             </div>
           </div>
         </div>
         <div className="agent-actions">
           {messages.length > 1 && (
-            <button className="icon-btn" onClick={newChat} title="Start a new chat" data-testid="new-chat">
-              <RotateCcw size={15}/> <span className="new-chat-label">New chat</span>
+            <button className="icon-btn" onClick={newChat} title={t(uiL, "newChatTitle")} data-testid="new-chat">
+              <RotateCcw size={15}/> <span className="new-chat-label">{t(uiL, "newChat")}</span>
             </button>
           )}
           <button
             className={voiceOutput ? "icon-btn primary" : "icon-btn"}
-            title={voiceOutput ? "Voice reply on" : "Voice reply off"}
+            title={t(uiL, voiceOutput ? "voiceOn" : "voiceOff")}
             onClick={() => { setVoiceOutput(v => !v); if (voiceOutput) stopSpeaking(); }}
             data-testid="toggle-voice-output"
           >
             {voiceOutput ? <Volume2 size={16}/> : <VolumeX size={16}/>}
           </button>
           {speakingReply && (
-            <button className="icon-btn" onClick={stopSpeaking} data-testid="stop-speaking">Stop</button>
+            <button className="icon-btn" onClick={stopSpeaking} data-testid="stop-speaking">{t(uiL, "stop")}</button>
           )}
         </div>
       </div>
 
       <div className="agent-messages" data-testid="agent-messages">
         {messages.map((m) => (
-          <MessageBubble key={m.id} msg={m} onOpenCard={openCard} onMore={loadMore} onOpenRide={openRide} onOpenGrocery={openGrocery} onRetry={retry}/>
+          <MessageBubble key={m.id} msg={m} onOpenCard={openCard} onMore={loadMore} onOpenRide={openRide} onOpenGrocery={openGrocery} onRetry={retry} uiLang={uiL}/>
         ))}
         <div ref={endRef}/>
       </div>
@@ -643,13 +649,13 @@ export default function Home() {
 
       {showStarters && (
         <div className="agent-starters">
-          <div className="starter-label">Try saying</div>
+          <div className="starter-label">{t(uiL, "trySaying")}</div>
           <div className="starter-chips">
             {QUICK_STARTERS.map((s, i) => {
               const Icon = s.icon;
               return (
-                <button key={i} onClick={() => send(s.label)} data-testid={`starter-${i}`}>
-                  <Icon size={13}/> {s.label}
+                <button key={i} onClick={() => send(t(uiL, s.key))} data-testid={`starter-${i}`}>
+                  <Icon size={13}/> {t(uiL, s.key)}
                 </button>
               );
             })}
@@ -665,9 +671,9 @@ export default function Home() {
           type="button"
           className={listening ? "icon-btn listening" : "icon-btn"}
           onClick={toggleVoice}
-          aria-label="Voice input"
+          aria-label={t(uiL, "voiceInput")}
           data-testid="voice-mic-btn"
-          title={listening ? "Stop listening" : "Tap and speak"}
+          title={t(uiL, listening ? "stopListening" : "tapSpeak")}
         >
           <Mic size={18}/>
         </button>
@@ -681,7 +687,7 @@ export default function Home() {
             const lang = code.split("-")[0];
             if (!(lang === "en" && chatLang === "hinglish")) { setChatLang(lang); setChatLangState(lang); }
           }}
-          aria-label="Voice language"
+          aria-label={t(uiL, "voiceLanguage")}
           data-testid="voice-lang"
         >
           {VOICE_LANGS.map((l) => (
@@ -691,18 +697,18 @@ export default function Home() {
         <input
           value={text}
           onChange={(e) => setText(e.target.value)}
-          placeholder={listening ? (interim || "Listening...") : sending ? "Thinking... you can type your next message" : "Message DestinoWay in any language..."}
+          placeholder={listening ? (interimText(interim) || t(uiL, "listening")) : sending ? t(uiL, "thinking") : t(uiL, "placeholder")}
           autoFocus
           data-testid="agent-input"
         />
-        <button type="submit" className="icon-btn primary" aria-label="Send" disabled={sending || !text.trim()} data-testid="agent-send">
+        <button type="submit" className="icon-btn primary" aria-label={t(uiL, "send")} disabled={sending || !text.trim()} data-testid="agent-send">
           <Send size={18}/>
         </button>
       </form>
 
       {listening && (
         <div className="voice-live" role="status">
-          <span className="voice-dot" /> Listening... speak now. Tap the mic to stop.
+          <span className="voice-dot" /> {t(uiL, "liveBar")}
         </div>
       )}
       {voiceNote && <div className="voice-note" role="status">{voiceNote}</div>}
