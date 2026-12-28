@@ -1106,6 +1106,8 @@ a { color: inherit; text-decoration: none; }
   background: var(--dz-field); border: 1px solid var(--dz-line); box-shadow: 0 2px 8px rgba(30, 27, 75, .04); z-index: 0;
 }
 .agent-page.destino .agent-compose > * { position: relative; z-index: 1; }
+/* the message box stays above the chat while it scrolls under it (cards, "Show more"), with its own white background */
+.agent-page.destino .agent-compose { z-index: 15; isolation: isolate; }
 .agent-page.destino .agent-compose > :first-child { margin-left: 8px; }
 .agent-page.destino .agent-compose > :last-child { margin-right: 8px; }
 .agent-page.destino .agent-compose .icon-btn { width: 44px; height: 44px; margin-top: 8px; margin-bottom: 8px; }
