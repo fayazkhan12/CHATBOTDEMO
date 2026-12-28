@@ -1119,6 +1119,9 @@ a { color: inherit; text-decoration: none; }
 .agent-page.destino .send-btn:hover { background: var(--dz-brand-hover); color: #fff; }
 .agent-page.destino .send-btn:disabled { opacity: .85; cursor: default; }
 
+/* on the website page the Destino AI header stays under the site menu while the chat scrolls, as in the design */
+.agent-page.destino:not(.embedded) .agent-header { position: sticky; top: 79px; z-index: 20; }
+
 /* inside the website popup: the popup's own bar is on top; a big popup (maximized) is a card on peach */
 .agent-page.destino.embedded { padding: 0; height: 100vh; height: 100dvh; min-height: 0; max-width: none; overflow: hidden; }
 .agent-page.destino.embedded .agent-header, .agent-page.destino.embedded .agent-starters, .agent-page.destino.embedded .agent-compose { flex: none; }
@@ -1201,3 +1204,10 @@ a { color: inherit; text-decoration: none; }
 }
 .fb-submit:hover { background: #A0521A; }
 .fb-submit:disabled { opacity: .6; cursor: default; }
+/* a phone on the website page has a feedback button too: the header keeps the name on one line */
+@media (max-width: 420px) {
+  .agent-page.destino:not(.embedded) .new-chat-label { display: none; }
+  .agent-page.destino:not(.embedded) .new-chat-btn { width: 40px; padding: 0; justify-content: center; }
+  .agent-page.destino .agent-identity { gap: 10px; }
+  .agent-page.destino .agent-identity > .destino-mascot { width: 38px !important; height: 38px !important; }
+}

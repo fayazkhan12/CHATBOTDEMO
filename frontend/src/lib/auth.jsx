@@ -90,7 +90,9 @@ export function AuthProvider({ children }) {
         last = "";
         logout();
       } else if (msg.type === "dw:feedback") {
-        window.dispatchEvent(new CustomEvent("dw-feedback"));      // the popup's "Give Feedback" button
+        // the popup's "Give Feedback" button: the rating opens on the chat page (from a hotel page it goes back there first)
+        if (window.location.pathname === "/") window.dispatchEvent(new CustomEvent("dw-feedback"));
+        else window.location.assign("/?embed=1&feedback=1");
       } else if (msg.type === "dw:ask" && typeof msg.text === "string" && msg.text.trim()) {
         // the website's "Ask AI" button: the chat asks it (from the chat page; elsewhere it goes there first)
         const text = msg.text.trim().slice(0, 500);

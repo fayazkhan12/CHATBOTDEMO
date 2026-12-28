@@ -351,6 +351,10 @@ export default function Home() {
     if (embedded) document.documentElement.classList.add("dw-embed");
     const open = () => setFeedbackOpen(true);       // the website popup's "Give Feedback" (embed.js -> dw:feedback)
     window.addEventListener("dw-feedback", open);
+    if (new URLSearchParams(window.location.search).get("feedback") === "1") {
+      window.history.replaceState(null, "", window.location.pathname + (embedded ? "?embed=1" : ""));
+      open();
+    }
     return () => window.removeEventListener("dw-feedback", open);
   }, [embedded]);               // the picked language, for lines set from callbacks (mic notes)
   const { user, loading: authLoading } = useAuth();
