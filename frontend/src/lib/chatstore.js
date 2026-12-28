@@ -10,6 +10,8 @@
 //     closest?" or "a cab to my hotel" have something to work with.
 // A different person (another account, or logged out) never sees the previous person's chat.
 import { useSyncExternalStore } from "react";
+import { labelLang } from "./labellang";
+import { t as tr } from "./i18n";
 import { GROCERY_LIVE } from "./features";
 import { API, http } from "./api";
 import { guardReply } from "./guard";
@@ -296,6 +298,8 @@ const uiLang = (text) => {
 function chatLang(replyText) {
   const users = state.messages.filter((x) => x.role === "user").slice(-3).reverse();
   const last = uiLang(users[0]?.text);
+  const picked = getChatLang();
+  if (picked && picked !== "auto") return labelLang(last, picked);
   if (last !== "en") return last;
   const own = uiLang(replyText);
   if (own !== "en") return own;
@@ -305,8 +309,7 @@ function chatLang(replyText) {
       if (l !== "en") return l;
     }
   }
-  const picked = getChatLang();
-  return OTHER_LANGS.includes(picked) ? picked : "en";      // speech typed out in English letters: the picked language stays
+  return "en";
 }
 
 export async function runSearch(intent, replyId) {
@@ -347,7 +350,7 @@ export async function runSearch(intent, replyId) {
   } catch {
     setMessages((prev) => [
       ...prev.map((m) => (m.id === replyId ? { ...m, searching: false, interrupted: intent.service } : m)),
-      { id: `err-${Date.now()}`, role: "assistant", text: "Search failed. Please try again in a moment." },
+      { id: `err-${Date.now()}`, role: "assistant", text: tr(getChatLang() || "en", "errSearch") },
     ]);
   }
 }
@@ -361,7 +364,7 @@ async function runGrocery(intent, replyId, lang) {
   } catch (e) {
     setMessages((prev) => [
       ...prev.map((m) => (m.id === replyId ? { ...m, searching: false } : m)),
-      { id: `err-${Date.now()}`, role: "assistant", text: "I could not look that up right now. Please try again." },
+      { id: `err-${Date.now()}`, role: "assistant", text: tr(getChatLang() || "en", "errLookup") },
     ]);
   }
 }
@@ -395,10 +398,10 @@ async function runRideQuote(intent, replyId, lang) {
 
 function currentPlace() {
   return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(Object.assign(new Error("no geolocation"), { response: { data: { detail: "Your browser cannot share your location. Tell me the pickup place instead." } } }));
+    if (!navigator.geolocation) return reject(Object.assign(new Error("no geolocation"), { response: { data: { detail: tr(getChatLang() || "en", "errNoGeo") } } }));
     navigator.geolocation.getCurrentPosition(
       (p) => resolve({ name: "Current location", lat: p.coords.latitude, lng: p.coords.longitude }),
-      () => reject(Object.assign(new Error("denied"), { response: { data: { detail: "I could not get your location. Allow location access, or tell me the pickup place." } } })),
+      () => reject(Object.assign(new Error("denied"), { response: { data: { detail: tr(getChatLang() || "en", "errGeoDenied") } } })),
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 },
     );
   });
@@ -533,15 +536,15 @@ export async function sendMessage(text, { userName = null, voice = null, onReply
   } catch (e) {
     if (!answer.trim()) {
       answer = e && e.message === "slow down"
-        ? "You are sending messages very fast. Please wait a few seconds."
-        : (e && e.name === "AbortError") ? "The reply is taking too long. Please send your message again."
-          : "Cannot reach the concierge right now. Please try again shortly.";
+        ? tr(getChatLang() || "en", "errFast")
+        : (e && e.name === "AbortError") ? tr(getChatLang() || "en", "errSlowReply")
+          : tr(getChatLang() || "en", "errOffline");
     }
     patchMessage(replyId, { text: answer });
   } finally {
     clearTimeout(idle);
   }
-  if (!answer.trim()) answer = "I did not get a reply. Please send your message again.";
+  if (!answer.trim()) answer = tr(getChatLang() || "en", "errNoReply");
 
   const { clean: rawClean, intent } = extractSearchIntent(answer);
   const clean = guardReply(rawClean);
