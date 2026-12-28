@@ -1676,6 +1676,62 @@ async def featured():
     return result
 
 
+# ---------- the voice guides in the visitor's language ----------
+# The voice guides (bus seats and passengers, the checkout form, a hotel page, other pages) are written in English. For a
+# visitor who picked another language, their lines are put into it here, all lines of one turn in one go, and kept.
+_GUIDE_LINES: Dict[Tuple[str, str], str] = {}
+_GUIDE_HINGLISH = "Hinglish (Hindi in Roman letters, the way Indians type in chat)"
+
+
+def _guide_label(lang: str) -> str:
+    if lang == "hinglish":
+        return _GUIDE_HINGLISH
+    return "" if lang == "en" else _PICKED_LANG.get(lang, "")      # _PICKED_LANG is set further down this file
+
+
+class GuideLinesIn(BaseModel):
+    lang: str = Field(max_length=12)
+    lines: List[str] = Field(default_factory=list, max_length=12)
+
+
+async def translate_guide_lines(lines: List[str], lang: str) -> List[str]:
+    lang = (lang or "").strip().lower()
+    label = _guide_label(lang)
+    lines = [str(x or "")[:500] for x in lines]
+    if not label or not lines:
+        return lines
+    todo = [x for x in dict.fromkeys(lines) if x.strip() and (lang, x) not in _GUIDE_LINES]
+    if todo:
+        system = (
+            f"You translate the spoken lines of a travel booking voice assistant into {label}. Keep the meaning, short and natural "
+            "to say aloud, in a warm female voice. Keep every number, price, seat number, time, date, PNR, email, name of a person, "
+            "bus, hotel or place exactly as written. Words the visitor must SAY back to the assistant (like 'book now', 'change seat', "
+            "'skip', 'at the rate', 'dot') may stay in English in quotes if a translation would not be understood. "
+            "Answer with a JSON list of strings only: one translation for each line, in the same order."
+        )
+        prompt = json.dumps(todo, ensure_ascii=False)
+        contents = [genai_types.Content(role="user", parts=[genai_types.Part.from_text(text=prompt)])]
+        try:
+            raw = (await asyncio.wait_for(_model_text(GEMINI_MODEL, contents, system), timeout=15)).strip()
+            raw = raw[raw.find("["): raw.rfind("]") + 1]
+            out = json.loads(raw)
+            if isinstance(out, list) and len(out) == len(todo):
+                if len(_GUIDE_LINES) > 2000:
+                    _GUIDE_LINES.clear()
+                for src, dst in zip(todo, out):
+                    if isinstance(dst, str) and dst.strip():
+                        _GUIDE_LINES[(lang, src)] = dst.strip()
+        except Exception as exc:
+            logger.warning("guide lines left in English (%s): %s", lang, type(exc).__name__)
+    return [_GUIDE_LINES.get((lang, x), x) for x in lines]
+
+
+@api.post("/voice/localize")
+async def voice_localize(body: GuideLinesIn, request: Request):
+    _rate_limit(f"guide:{_client_ip(request)}", 60, 60)
+    return {"lang": body.lang, "lines": await translate_guide_lines(body.lines, body.lang)}
+
+
 # ---------- feedback (the chat's "Give Feedback": 1 to 5 and a comment) ----------
 class FeedbackIn(BaseModel):
     rating: int = Field(ge=1, le=5)

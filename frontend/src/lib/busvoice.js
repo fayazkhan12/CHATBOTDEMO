@@ -6,7 +6,7 @@
 //   travellerFromSpeech(text)                   -> { title?, first_name?, last_name?, age? }
 //   createBusGuide(get, act)                    -> { start(), handle(text) } -> { say, listen, lang, silenceMs? }
 
-import { normalizeWords, parseEmail, parsePhone, phonePartial } from "./voicecmd.js";
+import { normalizeWords, parseEmail, parsePhone, phonePartial, isBackIntent, isReserveIntent } from "./voicecmd.js";
 
 const NUM_WORDS = {
   one: 1, ek: 1, two: 2, do: 2, three: 3, teen: 3, four: 4, char: 4, chaar: 4, five: 5, paanch: 5, panch: 5, six: 6, chhe: 6,
@@ -192,8 +192,10 @@ export function travellerFromSpeech(text) {
 }
 
 // ---- the guide ----
-const LANG = "en-IN";
-const say = (text, listen = true, extra = {}) => ({ say: text, listen, lang: LANG, ...extra });
+// seats, boarding points and "book now" are heard in the visitor's own language; a passenger's name, the email and the
+// phone number in English letters (english: true), as the ticket needs them
+const say = (text, listen = true, extra = {}) => ({ say: text, listen, ...extra });
+const sayEn = (text, listen = true, extra = {}) => say(text, listen, { english: true, ...extra });
 const money = (n) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
 const spokenPoint = (p, i) => `${i + 1}, ${p.name}${p.time ? ` at ${p.time}` : ""}`;
 
@@ -222,15 +224,15 @@ export function createBusGuide(get, act) {
       if (!p.first_name || !p.last_name || !p.age || !p.title) {
         step = "pax";
         seatIdx = i;
-        if (!p.first_name) return say(`Who is on seat ${seat}? Say the title, full name and age, like Mister Rohit Verma, thirty four.`, true, { silenceMs: 2600 });
-        if (!p.last_name) return say(`And ${p.first_name}'s surname?`);
-        if (!p.age) return say(`How old is ${p.first_name}?`);
-        return say(`Is ${p.first_name} a Mister, Miss or Missus?`);
+        if (!p.first_name) return sayEn(`Who is on seat ${seat}? Say the title, full name and age, like Mister Rohit Verma, thirty four.`, true, { silenceMs: 2600 });
+        if (!p.last_name) return sayEn(`And ${p.first_name}'s surname?`);
+        if (!p.age) return sayEn(`How old is ${p.first_name}?`);
+        return sayEn(`Is ${p.first_name} a Mister, Miss or Missus?`);
       }
     }
     const c = s.contact || {};
-    if (!c.email && !s.userEmail) { step = "email"; return say("Which email should the ticket go to? Say at the rate and dot where needed.", true, { silenceMs: 3200 }); }
-    if (!c.phone) { step = "phone"; return say("And a mobile number for the ticket? Digit by digit is fine.", true, { silenceMs: 3200 }); }
+    if (!c.email && !s.userEmail) { step = "email"; return sayEn("Which email should the ticket go to? Say at the rate and dot where needed.", true, { silenceMs: 3200 }); }
+    if (!c.phone) { step = "phone"; return sayEn("And a mobile number for the ticket? Digit by digit is fine.", true, { silenceMs: 3200 }); }
     step = "confirm";
     return say(`All set: ${s.picked.length === 1 ? "seat" : "seats"} ${s.picked.join(" and ")}, total ${money(s.total)}. Say book now to reserve, or say change seat.`);
   }
@@ -238,10 +240,11 @@ export function createBusGuide(get, act) {
   function handle(text) {
     const t = low(text);
     if (!t) return say("Sorry, I didn't catch that.");
-    if (/\b(go back|back|wapas|vapas|peeche|piche)\b/.test(t) && step !== "pax") { act.back(); return say("Okay, going back.", false); }
+    const backSaid = /\b(go back|back|wapas|vapas|peeche|piche)\b/.test(t) || (step !== "pax" && step !== "email" && step !== "phone" && /[^\u0000-\u007f]/.test(text) && isBackIntent(text));
+    if (backSaid && step !== "pax") { act.back(); return say("Okay, going back.", false); }
     if (step !== "seats" && CHANGE_SEAT.test(t)) { local = { ...local, picked: [] }; act.setSeats([]); return next(); }
     if (step === "confirm" || /\b(book now|reserve now|book karo|book kar do|reserve karo)\b/.test(t)) {
-      if (/\b(book|reserve|haan|han|yes|confirm|kar do|kardo|karo|ok|okay)\b/.test(t)) { act.book(); return say("Reserving your seats now.", false); }
+      if (/\b(book|reserve|haan|han|yes|confirm|kar do|kardo|karo|ok|okay)\b/.test(t) || isReserveIntent(text)) { act.book(); return say("Reserving your seats now.", false); }
     }
     const s = S();
     if (step === "seats") {
@@ -297,8 +300,10 @@ export function createBusGuide(get, act) {
     return next();
   }
 
+  // while a name, the email or the phone number is asked, every follow-up question is heard in English letters too
+  const inEnglish = (turn) => (turn && turn.listen && (step === "pax" || step === "email" || step === "phone") ? { ...turn, english: true } : turn);
   return {
-    start() { local = {}; return next(); },
-    handle,
+    start() { local = {}; return inEnglish(next()); },
+    handle: (text) => inEnglish(handle(text)),
   };
 }

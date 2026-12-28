@@ -2,7 +2,13 @@
 
 const INDIC_DIGITS = [
   [0x0966, 0x096f], // Devanagari
+  [0x09e6, 0x09ef], // Bengali
   [0x0a66, 0x0a6f], // Gurmukhi
+  [0x0ae6, 0x0aef], // Gujarati
+  [0x0be6, 0x0bef], // Tamil
+  [0x0c66, 0x0c6f], // Telugu
+  [0x0ce6, 0x0cef], // Kannada
+  [0x0d66, 0x0d6f], // Malayalam
 ];
 
 function asciiDigits(s) {
@@ -231,6 +237,13 @@ const BACK = new Set([
   "\u0a35\u0a3e\u0a2a\u0a38", "\u0a28\u0a39\u0a40\u0a02", "\u0a2a\u0a3f\u0a71\u0a1b\u0a47",
 ]);
 
+// The same words in Marathi, Bengali, Gujarati, Tamil, Telugu, Kannada and Malayalam. Tamil, Telugu, Kannada and Malayalam
+// join endings to words ("முதலாவது", "మొదటిది"), so those are matched by their start (ROOTS).
+["हो", "होय", "ठीक", "হ্যাঁ", "হাঁ", "ঠিক", "আচ্ছা", "હા", "હાં", "બરાબર", "ஆம்", "ஆமாம்", "சரி", "అవును", "సరే", "ಹೌದು", "ಸರಿ", "അതെ", "ശരി",
+  "बुक", "বুক", "બુક", "புக்", "బుక్", "ಬುಕ್", "ബുക്ക്"].forEach((w) => RESERVE.add(w));
+["मागे", "नको", "नाही", "পিছনে", "ফিরে", "না", "পেছনে", "પાછા", "પાછળ", "ના", "નહીં", "பின்னால்", "திரும்ப", "வேண்டாம்", "இல்லை",
+  "వెనక్కి", "వద్దు", "కాదు", "ಹಿಂದೆ", "ಬೇಡ", "ಇಲ್ಲ", "തിരികെ", "പിന്നോട്ട്", "വേണ്ട", "ഇല്ല"].forEach((w) => BACK.add(w));
+
 export function isBackIntent(text) {
   return normalizeWords(text).split(" ").some((w) => BACK.has(w));
 }
@@ -260,6 +273,31 @@ const STRONG_ORD = [
   ["sixth", "6th", "chhatha", "\u091b\u0920\u093e"],
 ];
 
+// first ... sixth in the other 7 languages: whole words (Marathi, Bengali, Gujarati) and word starts (ROOTS)
+const MORE_ORD = [
+  ["पहिला", "पहिली", "पहिले", "প্রথম", "প্রথমটা", "প্রথমটি", "পহেলা", "પહેલું", "પહેલો", "પહેલી", "પહેલા"],
+  ["दुसरा", "दुसरी", "दुसरे", "দ্বিতীয়", "দ্বিতীয়টা", "બીજું", "બીજો", "બીજી"],
+  ["तिसरा", "तिसरी", "तिसरे", "তৃতীয়", "তৃতীয়টা", "ત્રીજું", "ત્રીજો", "ત્રીજી"],
+  ["चौथा", "चौथी", "চতুর্থ", "ચોથું", "ચોથો", "ચોથી"],
+  ["पाचवा", "पाचवी", "পঞ্চম", "પાંચમું", "પાંચમો", "પાંચમી"],
+  ["सहावा", "सहावी", "ষষ্ঠ", "છઠ્ઠું", "છઠ્ઠો", "છઠ્ઠી"],
+];
+const ROOTS = [
+  ["முதல", "మొదట", "ಮೊದಲ", "ഒന്നാമ", "ആദ്യ"],
+  ["இரண்டா", "రెండ", "ಎರಡನ", "രണ്ടാമ"],
+  ["மூன்றா", "మూడ", "ಮೂರನ", "മൂന്നാമ"],
+  ["நான்கா", "నాలుగ", "ನಾಲ್ಕನ", "നാലാമ"],
+  ["ஐந்தா", "ఐదవ", "ఐదో", "ಐದನ", "അഞ്ചാമ"],
+  ["ஆறா", "ఆరవ", "ఆరో", "ಆರನ", "ആറാമ"],
+];
+const MORE_LAST = ["शेवटचा", "शेवटची", "শেষ", "শেষেরটা", "છેલ્લું", "છેલ્લો", "છેલ્લી"];
+const ROOT_LAST = ["கடைசி", "చివర", "ಕೊನೆಯ", "അവസാന"];
+const MORE_CHEAP = ["स्वस्त", "সস্তা", "સસ્તું", "સસ્તો", "સસ્તી"];
+const ROOT_CHEAP = ["மலிவ", "చౌక", "చవక", "ಅಗ್ಗ", "വിലകുറഞ്ഞ", "വില കുറഞ്ഞ"];
+const MORE_COSTLY = ["महाग", "দামি", "মহঙ্গা", "મોંઘું", "મોંઘો"];
+const ROOT_COSTLY = ["விலையுயர்", "ఖరీద", "ದುಬಾರಿ", "വിലകൂടിയ"];
+const startsAny = (w, list) => list.some((r) => w.startsWith(r));
+
 const WEAK_ORD = [
   ["one", "ek", "\u0935\u0928", "1", "\u090f\u0915", "\u0a07\u0a71\u0a15", "\u0a07\u0a15"],
   ["two", "do", "\u091f\u0942", "2", "\u0926\u094b", "\u0a26\u0a4b"],
@@ -274,7 +312,8 @@ const NUMBER_WORDS = new Set([
   "\u0928\u0902\u092c\u0930", "\u0928\u092e\u094d\u092c\u0930", "\u0a28\u0a70\u0a2c\u0a30",
 ]);
 
-const NEXT_OK = new Set(["wala", "wali", "number", "nambar", "option", "\u0935\u093e\u0932\u093e", "\u0a35\u0a3e\u0a32\u0a3e"]);
+const NEXT_OK = new Set(["wala", "wali", "number", "nambar", "option", "\u0935\u093e\u0932\u093e", "\u0a35\u0a3e\u0a32\u0a3e",
+  "वाला", "वाली", "नंबर", "নম্বর", "টা", "নং", "નંબર", "વાળું", "વાળો", "எண்", "నంబర్", "ಸಂಖ್ಯೆ", "നമ്പർ"]);
 
 const LAST = new Set(["last", "\u0932\u093e\u0938\u094d\u091f", "akhri", "akhiri", "antim", "\u0906\u0916\u093f\u0930\u0940", "\u0a06\u0a16\u0a30\u0a40"]);
 const CHEAP = new Set(["cheapest", "\u091a\u0940\u092a\u0947\u0938\u094d\u091f", "cheap", "sasta", "sasti", "\u0938\u0938\u094d\u0924\u093e", "\u0a38\u0a38\u0a24\u0a3e"]);
@@ -286,30 +325,60 @@ function titleTokens(title) {
   return normalizeWords(title).split(" ").filter((w) => w.length >= 3 && !STOP_TITLE.has(w));
 }
 
-export function resolvePick(text, cards) {
-  if (!cards || !cards.length) return null;
-  const words = normalizeWords(text).split(" ").filter(Boolean);
-  if (!words.length || words.length > 10) return null;
+// Words that ask for something new rather than one of the cards on screen: "dusra shehar dikhao", "sasta hotel dikhao",
+// "pehle check-in date badlo". When one of these is said, the chat answers; no card opens.
+const ASK_NEW = new Set([
+  "show", "dikhao", "dikha", "dikhaiye", "dikhana", "dikhayein", "more", "aur", "another", "koi", "other", "others", "badlo", "badal",
+  "change", "date", "dates", "city", "shehar", "sheher", "budget", "search", "dhoondo", "dhundo", "dhoondho", "find", "look", "instead",
+  "दिखाओ", "दिखाइए", "और", "बदलो", "तारीख", "शहर", "दाखवा", "आणखी", "বদলাও", "দেখাও", "আরও", "তারিখ", "শহর", "બતાવો", "બદલો", "વધુ", "તારીખ", "શહેર",
+  "காட்டு", "காட்டுங்கள்", "மாற்று", "தேதி", "நகரம்", "చూపించు", "చూపండి", "మార్చు", "తేదీ", "నగరం", "ತೋರಿಸು", "ತೋರಿಸಿ", "ಬದಲಿಸಿ", "ದಿನಾಂಕ", "ನಗರ",
+  "കാണിക്കൂ", "കാണിക്കുക", "മാറ്റൂ", "തീയതി", "നഗരം",
+]);
+// "book", "reserve" with a position or a name: the person wants that card ("first hotel book karo")
+const BOOK_WORDS = new Set(["book", "reserve", "bukk", "बुक", "रिज़र्व", "রিজার্ভ", "বুক", "બુક", "புக்", "బుక్", "ಬುಕ್", "ബുക്ക്"]);
 
-  // 1. by position
+function positionOf(words, cards) {
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
     for (let k = 0; k < STRONG_ORD.length; k += 1) {
-      if (STRONG_ORD[k].includes(w)) return cards[k] || null;
+      if (STRONG_ORD[k].includes(w) || (MORE_ORD[k] && MORE_ORD[k].includes(w)) || (ROOTS[k] && startsAny(w, ROOTS[k]))) return k;
     }
-    if (LAST.has(w)) return cards[cards.length - 1];
+    if (LAST.has(w) || MORE_LAST.includes(w) || startsAny(w, ROOT_LAST)) return cards.length - 1;
     for (let k = 0; k < WEAK_ORD.length; k += 1) {
       if (WEAK_ORD[k].includes(w)) {
         const prev = i > 0 ? words[i - 1] : "";
         const next = i + 1 < words.length ? words[i + 1] : "";
-        if (words.length === 1 || NUMBER_WORDS.has(prev) || NEXT_OK.has(next)) return cards[k] || null;
+        if (words.length === 1 || NUMBER_WORDS.has(prev) || NEXT_OK.has(prev) || NEXT_OK.has(next)) return k;
       }
     }
   }
+  return -1;
+}
+
+// Is this sentence picking one of the cards on screen? Short ("pehla wala", "Zostel", "the last one"), or with a
+// picking word ("wala", "number", "open", "book"), and never with a word that asks for something new.
+export function isPickSentence(text) {
+  const words = normalizeWords(text).split(" ").filter(Boolean);
+  if (!words.length || words.length > 8) return false;
+  if (words.some((w) => ASK_NEW.has(w))) return false;
+  if (words.length <= 3) return true;
+  return words.some((w) => PICK_VERBS.has(w) || NEXT_OK.has(w) || BOOK_WORDS.has(w));
+}
+
+export function resolvePick(text, cards) {
+  if (!cards || !cards.length) return null;
+  if (!isPickSentence(text)) return null;
+  const words = normalizeWords(text).split(" ").filter(Boolean);
+
+  // 1. by position
+  const at = positionOf(words, cards);
+  if (at >= 0) return cards[at] || null;
 
   // 2. cheapest / most expensive
-  if (words.some((w) => CHEAP.has(w) || COSTLY.has(w))) {
-    const wantCheap = words.some((w) => CHEAP.has(w));
+  const cheap = (w) => CHEAP.has(w) || MORE_CHEAP.includes(w) || startsAny(w, ROOT_CHEAP);
+  const costly = (w) => COSTLY.has(w) || MORE_COSTLY.includes(w) || startsAny(w, ROOT_COSTLY);
+  if (words.some((w) => cheap(w) || costly(w))) {
+    const wantCheap = words.some(cheap);
     const priced = cards.filter((c) => Number(c.price) > 0);
     if (!priced.length) return null;
     return priced.reduce((a, b) => ((wantCheap ? Number(b.price) < Number(a.price) : Number(b.price) > Number(a.price)) ? b : a));
@@ -342,11 +411,14 @@ export function resolvePick(text, cards) {
 const PICK_VERBS = new Set([
   "select", "selected", "choose", "chuno", "chunna", "chun", "open", "kholo", "khol",
   "\u0938\u0947\u0932\u0947\u0915\u094d\u091f", "\u091a\u0941\u0928\u094b", "\u0916\u094b\u0932\u094b",
+  "उघडा", "निवडा", "খোলো", "খুলুন", "বেছে", "ખોલો", "પસંદ", "திற", "திறக்க", "தேர்ந்தெடு", "తెరువు", "తెరవండి", "ఎంచుకో", "ತೆರೆ", "ತೆರೆಯಿರಿ", "ಆಯ್ಕೆ",
+  "തുറക്കൂ", "തുറക്കുക", "തിരഞ്ഞെടുക്കൂ",
 ]);
 
 export function hasPickIntent(text) {
   const words = normalizeWords(text).split(" ").filter(Boolean);
   if (!words.length || words.length > 6) return false;
+  if (words.some((w) => ASK_NEW.has(w))) return false;
   return words.some((w) => PICK_VERBS.has(w) || NEXT_OK.has(w));
 }
 

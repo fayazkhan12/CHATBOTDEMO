@@ -1,6 +1,8 @@
 // A small floating mic for the Detail and Checkout pages.
 // Plain DOM so it needs no changes to the page markup.
-import { createVoiceEngine, describeStop, pickDefaultLang } from "./voice";
+import { createVoiceEngine, pickDefaultLang } from "./voice";
+import { localizeLines, guideLang, guideListenLang } from "./voicelocal";
+import { t, stopText } from "./i18n";
 import { speak, stopSpeaking, unlockAudio, prefetchSpeech } from "./tts.js";
 import { normalizeWords, isSkip, parseName, parsePhone, parseEmail, parseCity, parseAddress, phonePartial, emailPartial, explainCity, explainAddress } from "./voicecmd";
 
@@ -123,13 +125,30 @@ function createDock(getConfig) {
     if (!alive || id !== runId) return;
     if (!turn) { active = false; return; }
     const next = () => {
-      if (turn.listen) timer = setTimeout(() => listen(turn.lang, id, turn.silenceMs), 300);
+      // the mic hears the visitor's language; a name, email, phone or code is heard in English letters (turn.english)
+      const lang = turn.english ? guideListenLang(true) : (turn.lang && turn.lang !== "en-IN" ? turn.lang : guideListenLang(false));
+      if (turn.listen) timer = setTimeout(() => listen(lang, id, turn.silenceMs), 300);
       else active = false;
     };
     if (turn.say) {
-      setNote(turn.say);
-      say(turn.parts || turn.say, next, id);
-      if (turn.prefetch) prefetchSpeech(turn.prefetch, { preferred: pickDefaultLang() });      // the next question is made while the visitor answers
+      const lang = guideLang();
+      const english = !!turn.english && !!turn.listen;
+      if (lang === "en") {
+        setNote(turn.say);
+        say(turn.parts || turn.say, next, id);
+        if (turn.prefetch) prefetchSpeech(turn.prefetch, { preferred: pickDefaultLang() });      // the next question is made while the visitor answers
+        return;
+      }
+      // the visitor's language: the lines are put into it first (kept after the first time), then said
+      const lines = turn.parts ? [].concat(turn.parts) : [turn.say];
+      localizeLines(lines, lang, { english }).then((own) => {
+        if (!alive || id !== runId) return;
+        setNote(own.join(" "));
+        say(turn.parts ? own : own.join(" "), next, id);
+      });
+      if (turn.prefetch) {
+        localizeLines([].concat(turn.prefetch), lang).then((own) => prefetchSpeech(own, { preferred: pickDefaultLang() }));
+      }
     } else next();
   }
 
@@ -138,7 +157,7 @@ function createDock(getConfig) {
     const cfg = getConfig() || {};
     if (turns >= (cfg.maxTurns || 14)) {
       active = false;
-      setNote("Voice session ended. Tap the mic to continue.");
+      setNote(t(guideLang(), "voiceEnded"));
       return;
     }
     turns += 1;
@@ -155,7 +174,7 @@ function createDock(getConfig) {
         try {
           turn = c.onText ? c.onText(text) : null;
         } catch (e) {
-          turn = { say: "Sorry, something went wrong. Could you try that again?", listen: false };
+          turn = { say: "Sorry, something went wrong. Could you try that again?", listen: false };      // said in the visitor's language
         }
         runTurn(turn, id);
       },
@@ -164,10 +183,10 @@ function createDock(getConfig) {
         engine = null;
         setListening(false);
         if (reason === "idle") { active = false; }
-        else if (reason && reason !== "done") { active = false; toast(describeStop(reason)); }
+        else if (reason && reason !== "done") { active = false; toast(stopText(guideLang(), reason)); }
       },
     });
-    if (!eng) { active = false; toast(describeStop("unsupported")); return; }
+    if (!eng) { active = false; toast(stopText(guideLang(), "unsupported")); return; }
     engine = eng;
     setListening(true);
     eng.start();
@@ -311,7 +330,7 @@ export function createFormGuide(getOpts) {
   // `prefetch`: lines that will be needed next, made while the visitor is answering.
   const T = (say, listen, extra) => {
     const f = fields()[idx];
-    return { say, listen, lang: "en-IN", silenceMs: listen && f && f.dictation ? 3200 : undefined, ...(extra || {}) };
+    return { say, listen, lang: "en-IN", english: true, silenceMs: listen && f && f.dictation ? 3200 : undefined, ...(extra || {}) };
   };
   const askAt = (n) => { const x = fields()[n]; return x ? [x.ask] : []; };
 
