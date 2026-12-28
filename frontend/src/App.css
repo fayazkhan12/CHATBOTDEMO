@@ -1025,3 +1025,179 @@ a { color: inherit; text-decoration: none; }
 .bus-cancel { margin-top: 12px; }
 .bus-cancel label { display: inline-flex; gap: 6px; align-items: center; margin: 0 12px 6px 0; font-size: 13px; }
 .bus-cancel-quote { font-size: 13px; margin: 8px 0; }
+
+/* ===== Destino AI (chat design from Figma "Bus Web": Ai maximize / minimize / mobile, Ai Feedback popup) ===== */
+.agent-page.destino {
+  --dz-brand: #BA611E; --dz-brand-hover: #A0521A; --dz-peach: #FEF2E7; --dz-peach-2: #FFF0E3;
+  --dz-bot: #EFF4FF; --dz-ink: #1E1B4B; --dz-text: #27264A; --dz-muted: #6B6F86; --dz-line: #E6E6EE; --dz-field: #FAFAFC;
+  max-width: 1211px; padding-top: 24px; color: var(--dz-text);
+}
+.agent-page.destino .agent-header {
+  flex-wrap: nowrap; gap: 12px;
+  padding: 18px 26px; border: 1px solid var(--dz-line); border-bottom: 1px solid var(--dz-line);
+  border-radius: 14px 14px 0 0; background: #fff;
+}
+.destino-mascot {
+  display: inline-grid; place-items: center; flex: none; border-radius: 50%; overflow: hidden;
+  background: var(--dz-peach-2); color: var(--dz-ink);
+}
+.destino-mascot img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.agent-page.destino .agent-name { font: 600 20px/1.2 'Roboto', sans-serif; color: var(--dz-brand); letter-spacing: 0; }
+.agent-page.destino .agent-status { font-size: 13px; letter-spacing: 0; color: var(--dz-muted); margin-top: 3px; }
+.agent-page.destino .voice-who { color: var(--dz-muted); padding: 0; white-space: normal; overflow: visible; }
+.agent-page.destino .agent-identity { min-width: 0; flex: 1; }
+.agent-page.destino .agent-actions { gap: 12px; align-items: center; }
+.dw-feedback-btn, .new-chat-btn {
+  height: 40px; padding: 0 16px; border-radius: 999px; display: inline-flex; align-items: center; gap: 7px;
+  font: 500 14px 'Roboto', sans-serif; cursor: pointer; transition: background .2s, color .2s, border-color .2s;
+}
+.dw-feedback-btn { background: var(--dz-brand, #BA611E); color: #fff; border: 0; }
+.dw-feedback-btn:hover { background: var(--dz-brand-hover, #A0521A); }
+.new-chat-btn { background: #fff; color: var(--dz-brand, #BA611E); border: 1px solid #C9C6D3; }
+.new-chat-btn:hover { border-color: var(--dz-brand, #BA611E); }
+.speaker-btn {
+  width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
+  border: 1px solid var(--dz-brand, #BA611E); background: #fff; color: var(--dz-brand, #BA611E);
+}
+.speaker-btn.on { background: var(--dz-brand, #BA611E); color: #fff; }
+
+.agent-page.destino .agent-messages {
+  position: relative; padding: 28px 26px; gap: 18px; border-color: var(--dz-line); background: #fff; min-height: 300px;
+}
+.agent-watermark {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 150px; height: 150px;
+  color: var(--dz-peach); stroke-width: 2.4; pointer-events: none; z-index: 0;
+}
+.agent-page.destino .chat-row { position: relative; z-index: 1; }
+.agent-page.destino .chat-avatar-lg { width: 34px; height: 34px; background: var(--dz-peach-2); color: var(--dz-brand); font: 700 13px 'Roboto', sans-serif; overflow: hidden; }
+.agent-page.destino .chat-avatar-lg .destino-mascot { background: transparent; }
+.agent-page.destino .chat-row.user .chat-avatar-lg { background: var(--dz-peach); color: var(--dz-brand); }
+.agent-page.destino .chat-bubble-lg { padding: 16px 20px; border-radius: 14px; font: 400 15px/1.6 'Roboto', sans-serif; max-width: min(640px, 86%); }
+.agent-page.destino .chat-row.assistant .chat-bubble-lg { background: var(--dz-bot); color: var(--dz-text); border-top-left-radius: 14px; }
+.agent-page.destino .chat-row.user .chat-bubble-lg { background: var(--dz-peach); color: var(--dz-text); border-top-right-radius: 14px; }
+.agent-page.destino .inline-cta { background: var(--dz-brand); color: #fff; }
+
+.agent-page.destino .agent-starters { padding: 4px 26px 18px; border-color: var(--dz-line); background: #fff; }
+.agent-page.destino .starter-label { font: 600 16px 'Roboto', sans-serif; letter-spacing: 0; text-transform: none; color: var(--dz-ink); margin-bottom: 12px; }
+.agent-page.destino .lang-picks .starter-chips { gap: 10px; }
+.agent-page.destino .lang-picks .starter-chips button {
+  height: 40px; padding: 0 18px; border-radius: 999px; background: #fff; border: 1px solid #DAD8E3; color: var(--dz-text);
+  font: 500 14px 'Roboto', sans-serif;
+}
+.agent-page.destino .lang-picks .starter-chips button:hover,
+.agent-page.destino .lang-picks .starter-chips button[aria-pressed="true"] { background: var(--dz-brand); border-color: var(--dz-brand); color: #fff; }
+.starter-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.starter-cards button {
+  display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; border-radius: 10px;
+  background: #fff; border: 1px solid var(--dz-line, #E6E6EE); color: var(--dz-text, #27264A); cursor: pointer;
+  font: 500 15px 'Roboto', sans-serif; text-align: left; transition: border-color .2s, box-shadow .2s;
+}
+.starter-cards button:hover { border-color: var(--dz-brand, #BA611E); box-shadow: 0 2px 10px rgba(186, 97, 30, .1); }
+.starter-cards .starter-icon { color: var(--dz-brand, #BA611E); flex: none; }
+.starter-cards button span { flex: 1; min-width: 0; }
+.starter-cards .starter-go { color: var(--dz-muted, #6B6F86); flex: none; }
+
+.agent-page.destino .agent-compose {
+  margin: 0; padding: 14px 26px 22px; background: #fff; border: 1px solid var(--dz-line); border-top: 1px solid var(--dz-line);
+  border-radius: 0 0 14px 14px; align-items: center; gap: 10px; bottom: 0;
+}
+.agent-page.destino .agent-compose::before {
+  content: ""; position: absolute; left: 26px; right: 26px; top: 14px; bottom: 22px; border-radius: 999px;
+  background: var(--dz-field); border: 1px solid var(--dz-line); box-shadow: 0 2px 8px rgba(30, 27, 75, .04); z-index: 0;
+}
+.agent-page.destino .agent-compose > * { position: relative; z-index: 1; }
+.agent-page.destino .agent-compose > :first-child { margin-left: 8px; }
+.agent-page.destino .agent-compose > :last-child { margin-right: 8px; }
+.agent-page.destino .agent-compose .icon-btn { width: 44px; height: 44px; margin-top: 8px; margin-bottom: 8px; }
+.agent-page.destino [data-testid="voice-mic-btn"] { background: var(--dz-peach); border: 0; color: var(--dz-ink); }
+.agent-page.destino [data-testid="voice-mic-btn"].listening { background: #FDE2E0; color: var(--red); }
+.agent-page.destino .voice-lang { height: 36px; border-radius: 999px; padding: 0 12px; border: 1px solid #DAD8E3; background: #fff; color: var(--dz-text); font-size: 13px; }
+.agent-page.destino .agent-compose input { background: transparent; border: 0; padding: 12px 6px; font: 400 15px 'Roboto', sans-serif; color: var(--dz-text); }
+.agent-page.destino .agent-compose input::placeholder { color: #9A9CB0; }
+.agent-page.destino .agent-compose input:focus { border: 0; }
+.agent-page.destino .send-btn { background: var(--dz-brand); border-color: var(--dz-brand); color: #fff; }
+.agent-page.destino .send-btn:hover { background: var(--dz-brand-hover); color: #fff; }
+.agent-page.destino .send-btn:disabled { opacity: .85; cursor: default; }
+
+/* inside the website popup: the popup's own bar is on top; a big popup (maximized) is a card on peach */
+.agent-page.destino.embedded { padding: 0; height: 100vh; height: 100dvh; min-height: 0; max-width: none; overflow: hidden; }
+.agent-page.destino.embedded .agent-header, .agent-page.destino.embedded .agent-starters, .agent-page.destino.embedded .agent-compose { flex: none; }
+.agent-page.destino.embedded .agent-messages { min-height: 0; }
+.agent-page.destino.embedded .agent-compose { position: relative; }
+.agent-page.destino.embedded .agent-header { border-radius: 0; border-left: 0; border-right: 0; border-top: 0; }
+.agent-page.destino.embedded .agent-messages, .agent-page.destino.embedded .agent-starters { border-left: 0; border-right: 0; }
+.agent-page.destino.embedded .agent-compose { border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; }
+@media (min-width: 900px) {
+  html.dw-embed, html.dw-embed body, html.dw-embed #root { background: #FEF2E7; }
+  .agent-page.destino.embedded { max-width: 1211px; padding: 24px 0; height: 100vh; height: 100dvh; }
+  .agent-page.destino.embedded .agent-header { border: 1px solid #E6E6EE; border-radius: 14px 14px 0 0; }
+  .agent-page.destino.embedded .agent-messages, .agent-page.destino.embedded .agent-starters { border-left: 1px solid #E6E6EE; border-right: 1px solid #E6E6EE; }
+  .agent-page.destino.embedded .agent-compose { border: 1px solid #E6E6EE; border-radius: 0 0 14px 14px; }
+}
+
+@media (max-width: 720px) {
+  .starter-cards { grid-template-columns: 1fr; gap: 10px; }
+  .agent-page.destino .agent-header { padding: 12px 16px; }
+  .agent-page.destino .agent-name { font-size: 17px; }
+  .agent-page.destino .agent-status { font-size: 12px; line-height: 1.3; }
+  .agent-page.destino .new-chat-btn { padding: 0 12px; height: 38px; font-size: 13px; }
+  .agent-page.destino .speaker-btn { width: 42px; height: 42px; }
+  .agent-page.destino .agent-actions { gap: 8px; }
+  .agent-page.destino .dw-feedback-btn span { display: none; }
+  .agent-page.destino .dw-feedback-btn { width: 40px; padding: 0; justify-content: center; }
+  .agent-page.destino .agent-messages { padding: 18px 16px; }
+  .agent-page.destino .agent-starters { padding: 4px 16px 14px; }
+  .agent-page.destino .lang-picks .starter-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .agent-page.destino .lang-picks .starter-chips button { flex: none; }
+  .agent-page.destino .agent-compose { padding: 12px 16px 14px; }
+  .agent-page.destino .agent-compose::before { left: 16px; right: 16px; top: 12px; bottom: 14px; }
+  .agent-page.destino .chat-bubble-lg { font-size: 14.5px; padding: 13px 16px; }
+}
+.agent-page.destino .new-chat-label { display: inline; }
+/* the small popup (about 400 x 580): examples scroll sideways in one row, as in the design; a phone stacks them */
+@media (max-width: 460px) and (max-height: 700px) {
+  .agent-page.destino.embedded .starter-cards { display: flex; overflow-x: auto; scrollbar-width: none; }
+  .agent-page.destino.embedded .starter-cards button { flex: none; min-height: 44px; padding: 0 14px; }
+  .agent-page.destino.embedded .starter-cards .starter-go { display: none; }
+}
+
+/* ===== feedback popup ===== */
+.fb-overlay { position: fixed; inset: 0; z-index: 9999; background: rgba(30, 27, 75, .35); display: grid; place-items: center; padding: 16px; }
+.fb-box {
+  width: min(473px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; background: #fff; border-radius: 22px;
+  padding: 22px 24px 24px; box-shadow: 0 20px 60px rgba(30, 27, 75, .25); outline: 0; font-family: 'Roboto', sans-serif;
+}
+.fb-head { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #E6E6EE; }
+.fb-head-icon { width: 32px; height: 32px; border-radius: 50%; background: #BA611E; color: #fff; display: grid; place-items: center; flex: none; }
+.fb-head-title { flex: 1; font: 600 16px 'Roboto', sans-serif; color: #1E1B4B; }
+.fb-close { width: 34px; height: 34px; border: 0; background: transparent; color: #1E1B4B; border-radius: 50%; cursor: pointer; display: grid; place-items: center; }
+.fb-close:hover { background: #F2F2F6; }
+.fb-title { margin: 22px 0 6px; text-align: center; font: 700 24px/1.25 'Roboto', sans-serif; color: #1E1B4B; }
+.fb-sub { margin: 0 auto; max-width: 340px; text-align: center; font: 500 14px/1.45 'Roboto', sans-serif; color: #6B6F86; }
+.fb-faces { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 22px 0 24px; min-height: 120px; }
+.fb-face {
+  position: relative; border: 0; cursor: pointer; border-radius: 50%; padding: 0; display: grid; place-items: center;
+  width: 60px; height: 60px; background: #ECECF2; color: #1E1B4B; transition: transform .15s;
+}
+.fb-face img { border-radius: 50%; }
+.fb-face:hover { transform: scale(1.06); }
+.fb-face.on {
+  width: 84px; height: 84px; background: radial-gradient(circle at 35% 30%, #E7A06B, #BA611E 75%); color: #fff;
+  box-shadow: 0 0 0 10px rgba(186, 97, 30, .08), 0 0 0 22px rgba(186, 97, 30, .04);
+}
+.fb-face-label {
+  position: absolute; bottom: -24px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  background: #2A2754; color: #fff; font: 600 12px 'Roboto', sans-serif; padding: 4px 10px; border-radius: 999px;
+}
+.fb-comment {
+  width: 100%; min-height: 106px; resize: vertical; border: 1px solid #F3DDC9; background: #FEF2E7; border-radius: 12px;
+  padding: 12px 14px; font: 400 14px/1.5 'Roboto', sans-serif; color: #27264A; outline: 0;
+}
+.fb-comment:focus { border-color: #BA611E; }
+.fb-count { text-align: right; font-size: 12px; color: #6B6F86; margin: 6px 0 16px; }
+.fb-submit {
+  width: 100%; height: 50px; border: 0; border-radius: 12px; background: #BA611E; color: #fff; cursor: pointer;
+  font: 600 17px 'Roboto', sans-serif;
+}
+.fb-submit:hover { background: #A0521A; }
+.fb-submit:disabled { opacity: .6; cursor: default; }

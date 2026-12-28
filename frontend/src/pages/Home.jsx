@@ -3,7 +3,9 @@ import { createVoiceEngine, VOICE_LANGS, shouldSendUtterance, pickDefaultLang, s
 import { resolvePick, hasPickIntent, isStrongReserve } from "../lib/voicecmd";
 import { markVoiceFlow } from "../lib/voicedock";
 import { useNavigate } from "react-router-dom";
-import { Mic, Send, Sparkles, Plane, Hotel, BusFront, Car, Volume2, VolumeX, ArrowRight, RotateCcw, Bike, MapPin, ShoppingBag } from "lucide-react";
+import { Mic, Send, Plane, Hotel, BusFront, Car, Volume2, VolumeX, ArrowRight, RotateCcw, Bike, MapPin, ShoppingBag, ChevronRight, MessageSquarePlus, MessageSquareText } from "lucide-react";
+import Mascot from "../components/Mascot";
+import FeedbackModal from "../components/FeedbackModal";
 import { toast } from "sonner";
 import { http } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -159,6 +161,8 @@ const SEARCH_LABELS = {
   },
 };
 
+// the three examples of the design ("Try saying"): a hotel, a bike ride and a bus
+const DESIGN_STARTERS = ["s0", "s3", "s2"];
 const QUICK_STARTERS = [
   { key: "s0", label: "Hotels in Jaipur", icon: Hotel },
   { key: "s1", label: "Delhi to Goa flight", icon: Plane },
@@ -242,7 +246,7 @@ function GroceryChat({ grocery, onOpen, lang }) {
 const MessageBubble = ({ msg, onOpenCard, onMore, onOpenRide, onOpenGrocery, onRetry, uiLang = "en", lang = msg.lang || uiLang }) => (
   <div className={`chat-row ${msg.role}`} data-testid={`chat-row-${msg.role}`}>
     <div className="chat-avatar-lg">
-      {msg.role === "assistant" ? <Sparkles size={16} /> : <span>{t(uiLang, "you")}</span>}
+      {msg.role === "assistant" ? <Mascot size={34} /> : <span>{t(uiLang, "you")}</span>}
     </div>
     <div className="chat-bubble-wrap">
       <div className="chat-bubble-lg">
@@ -331,7 +335,24 @@ const hasSpeechRecognition = () => typeof window !== "undefined" && voiceSupport
 
 export default function Home() {
   const navigate = useNavigate();
-  const uiLRef = useRef("en");               // the picked language, for lines set from callbacks (mic notes)
+  const uiLRef = useRef("en");
+  const embedded = typeof window !== "undefined" && window.parent !== window;
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const closeFeedback = useCallback(() => setFeedbackOpen(false), []);
+  const chatSession = useMemo(() => {
+    try {
+      const k = "dw_chat_session";
+      const v = sessionStorage.getItem(k) || Math.random().toString(36).slice(2, 12);
+      sessionStorage.setItem(k, v);
+      return v;
+    } catch (e) { return ""; }
+  }, []);
+  useEffect(() => {
+    if (embedded) document.documentElement.classList.add("dw-embed");
+    const open = () => setFeedbackOpen(true);       // the website popup's "Give Feedback" (embed.js -> dw:feedback)
+    window.addEventListener("dw-feedback", open);
+    return () => window.removeEventListener("dw-feedback", open);
+  }, [embedded]);               // the picked language, for lines set from callbacks (mic notes)
   const { user, loading: authLoading } = useAuth();
   const chat = useChat();
   const messages = chat.messages;
@@ -596,40 +617,45 @@ export default function Home() {
   const showLangs = messages.length <= 1;
 
   return (
-    <div className="agent-page" data-testid="agent-page">
+    <div className={embedded ? "agent-page destino embedded" : "agent-page destino"} data-testid="agent-page">
       <div className="agent-header">
         <div className="agent-identity">
-          <div className="agent-avatar"><Sparkles size={20}/></div>
+          <Mascot size={44} className="agent-avatar-img" />
           <div>
-            <div className="agent-name">DestinoWay AI</div>
+            <div className="agent-name">Destino AI</div>
             <div className="agent-status">
-              <span className="voice-who" data-testid="voice-status">
-                {t(uiL, "aiAssistant")}{voiceOutput && engine ? ` · ${t(uiL, engine === "natural" ? "naturalVoice" : "deviceVoice")}` : ""}
+              <span className="voice-who" data-testid="voice-status" title={voiceOutput && engine ? t(uiL, engine === "natural" ? "naturalVoice" : "deviceVoice") : ""}>
+                {t(uiL, "assistantSub")}
               </span>
             </div>
           </div>
         </div>
         <div className="agent-actions">
-          {messages.length > 1 && (
-            <button className="icon-btn" onClick={newChat} title={t(uiL, "newChatTitle")} data-testid="new-chat">
-              <RotateCcw size={15}/> <span className="new-chat-label">{t(uiL, "newChat")}</span>
+          {!embedded && (
+            <button className="dw-feedback-btn" onClick={() => setFeedbackOpen(true)} data-testid="give-feedback">
+              <MessageSquareText size={14}/> <span>{t(uiL, "giveFeedback")}</span>
             </button>
           )}
+          <button className="new-chat-btn" onClick={newChat} title={t(uiL, "newChatTitle")} data-testid="new-chat">
+            <MessageSquarePlus size={15}/> <span className="new-chat-label">{t(uiL, "newChat")}</span>
+          </button>
           <button
-            className={voiceOutput ? "icon-btn primary" : "icon-btn"}
+            className={voiceOutput ? "speaker-btn on" : "speaker-btn"}
             title={t(uiL, voiceOutput ? "voiceOn" : "voiceOff")}
+            aria-pressed={voiceOutput}
             onClick={() => { setVoiceOutput(v => !v); if (voiceOutput) stopSpeaking(); }}
             data-testid="toggle-voice-output"
           >
-            {voiceOutput ? <Volume2 size={16}/> : <VolumeX size={16}/>}
+            {voiceOutput ? <Volume2 size={18}/> : <VolumeX size={18}/>}
           </button>
           {speakingReply && (
-            <button className="icon-btn" onClick={stopSpeaking} data-testid="stop-speaking">{t(uiL, "stop")}</button>
+            <button className="new-chat-btn" onClick={stopSpeaking} data-testid="stop-speaking">{t(uiL, "stop")}</button>
           )}
         </div>
       </div>
 
       <div className="agent-messages" data-testid="agent-messages">
+        <MapPin className="agent-watermark" aria-hidden="true" />
         {messages.map((m) => (
           <MessageBubble key={m.id} msg={m} onOpenCard={openCard} onMore={loadMore} onOpenRide={openRide} onOpenGrocery={openGrocery} onRetry={retry} uiLang={uiL}/>
         ))}
@@ -641,7 +667,7 @@ export default function Home() {
           <div className="starter-label">Choose your language</div>
           <div className="starter-chips">
             {LANG_PICKS.map((l) => (
-              <button key={l.code} onClick={() => pickLanguage(l)} aria-pressed={chatLang === l.code} data-testid={`lang-${l.code}`}>
+              <button key={l.code} onClick={() => pickLanguage(l)} aria-pressed={(chatLang || "en") === l.code} data-testid={`lang-${l.code}`}>
                 {l.label}
               </button>
             ))}
@@ -652,15 +678,18 @@ export default function Home() {
       {showStarters && (
         <div className="agent-starters">
           <div className="starter-label">{t(uiL, "trySaying")}</div>
-          <div className="starter-chips">
-            {QUICK_STARTERS.map((s, i) => {
-              const Icon = s.icon;
-              return (
-                <button key={i} onClick={() => send(t(uiL, s.key))} data-testid={`starter-${i}`}>
-                  <Icon size={13}/> {t(uiL, s.key)}
-                </button>
-              );
-            })}
+          <div className="starter-cards">
+            {QUICK_STARTERS.filter((s) => DESIGN_STARTERS.includes(s.key))
+              .sort((a, b) => DESIGN_STARTERS.indexOf(a.key) - DESIGN_STARTERS.indexOf(b.key))
+              .map((s) => {
+                const Icon = s.icon;
+                const i = QUICK_STARTERS.indexOf(s);
+                return (
+                  <button key={s.key} onClick={() => send(t(uiL, s.key))} data-testid={`starter-${i}`}>
+                    <Icon size={18} className="starter-icon"/> <span>{t(uiL, s.key)}</span> <ChevronRight size={16} className="starter-go"/>
+                  </button>
+                );
+              })}
           </div>
         </div>
       )}
@@ -703,7 +732,7 @@ export default function Home() {
           autoFocus
           data-testid="agent-input"
         />
-        <button type="submit" className="icon-btn primary" aria-label={t(uiL, "send")} disabled={sending || !text.trim()} data-testid="agent-send">
+        <button type="submit" className="icon-btn primary send-btn" aria-label={t(uiL, "send")} disabled={sending || !text.trim()} data-testid="agent-send">
           <Send size={18}/>
         </button>
       </form>
@@ -714,6 +743,7 @@ export default function Home() {
         </div>
       )}
       {voiceNote && <div className="voice-note" role="status">{voiceNote}</div>}
+      <FeedbackModal open={feedbackOpen} onClose={closeFeedback} lang={uiL} session={chatSession} />
 
     </div>
   );

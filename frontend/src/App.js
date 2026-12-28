@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Toaster } from "sonner";
 import { AuthProvider } from "./lib/auth";
 import Navbar from "./components/Navbar";
@@ -33,9 +33,12 @@ function NotFound() {
 }
 
 function Shell() {
+  // inside the website's chat popup the popup has its own top bar: the chat page shows no site menu there
+  const { pathname } = useLocation();
+  const popupChat = typeof window !== "undefined" && window.parent !== window && pathname === "/";
   return (
     <>
-      <Navbar />
+      {!popupChat && <Navbar />}
       <ActiveRideBar />
       <GlobalVoice />
       <Routes>

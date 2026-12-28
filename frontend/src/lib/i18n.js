@@ -2,12 +2,12 @@
 // Gujarati, Tamil, Telugu, Kannada and Malayalam. t(lang, key, values) fills {n}, {m}, {p}, {r} and falls back to English.
 
 const EN = {
-  newChat: "New chat", newChatTitle: "Start a new chat", newChatDone: "New chat started", undo: "Undo",
+  newChat: "New Chat", newChatTitle: "Start a new chat", newChatDone: "New chat started", undo: "Undo",
   voiceOn: "Voice reply on", voiceOff: "Voice reply off", stop: "Stop",
   aiAssistant: "AI assistant", naturalVoice: "natural voice", deviceVoice: "device voice",
   trySaying: "Try saying", you: "You",
   s0: "Hotels in Jaipur", s1: "Delhi to Goa flight", s2: "Mumbai to Pune bus", s3: "Bike ride in Jaipur", s4: "Airport cab Bangalore", s5: "Order milk and bread",
-  listening: "Listening...", thinking: "Thinking... you can type your next message", placeholder: "Message DestinoWay in any language...",
+  listening: "Listening...", thinking: "Thinking... you can type your next message", placeholder: "Message Destino in any language...",
   tapSpeak: "Tap and speak", stopListening: "Stop listening", liveBar: "Listening... speak now. Tap the mic to stop.",
   hearing: "Hearing you...", understanding: "Understanding...", voiceInput: "Voice input", voiceLanguage: "Voice language", send: "Send",
   interrupted: "This search was interrupted.", searchAgain: "Search again", oldResults: "Old results are not stored.", showAgain: "Show again",
@@ -27,6 +27,7 @@ const EN = {
   "stop.unsupported": "Voice input is not supported here. Please type your message.",
   "stop.server": "Voice is busy right now. Please type your message, or try again in a minute.",
   "stop.other": "Voice mode stopped.",
+  assistantSub: "Your travel & lifestyle assistant", giveFeedback: "Give Feedback", feedback: "Feedback", howWas: "How was your experience?", feedbackHelp: "Your feedback helps us improve Destino AI and serve you better.", addComment: "Add a comment....", submitRating: "Submit Rating: {n}", r1: "Very Bad", r2: "Bad", r3: "Okay", r4: "Good", r5: "Excellent", thanks: "Thank you for your feedback!", feedbackFail: "Could not send your feedback. Please try again.", pickRating: "Pick a rating", close: "Close", back: "Back", expand: "Full screen", shrink: "Small window",
 };
 
 const UI = {
@@ -37,7 +38,7 @@ const UI = {
     aiAssistant: "AI assistant", naturalVoice: "natural awaaz", deviceVoice: "device ki awaaz",
     trySaying: "Aise boliye", you: "Aap",
     s0: "Jaipur mein hotel", s1: "Delhi se Goa flight", s2: "Mumbai se Pune bus", s3: "Jaipur mein bike ride", s4: "Bangalore airport cab", s5: "Doodh aur bread mangwao",
-    listening: "Sun rahi hoon...", thinking: "Soch rahi hoon... aap agla message likh sakte hain", placeholder: "Kisi bhi bhasha mein DestinoWay ko likhiye...",
+    listening: "Sun rahi hoon...", thinking: "Soch rahi hoon... aap agla message likh sakte hain", placeholder: "Kisi bhi bhasha mein Destino ko likhiye...",
     tapSpeak: "Dabaiye aur boliye", stopListening: "Sunna band karo", liveBar: "Sun rahi hoon... ab boliye. Band karne ke liye mic dabaiye.",
     hearing: "Sun rahi hoon...", understanding: "Samajh rahi hoon...", voiceInput: "Awaaz se likho", voiceLanguage: "Awaaz ki bhasha", send: "Bhejo",
     interrupted: "Ye search beech mein ruk gayi.", searchAgain: "Phir se search karo", oldResults: "Purane results save nahi hote.", showAgain: "Phir dikhao",
@@ -57,6 +58,7 @@ const UI = {
     "stop.unsupported": "Yahan awaaz se likhna nahi chalta. Message likhiye.",
     "stop.server": "Awaaz abhi busy hai. Message likhiye, ya ek minute baad try karo.",
     "stop.other": "Awaaz mode band ho gaya.",
+    assistantSub: "Aapka travel aur lifestyle assistant", giveFeedback: "Feedback dijiye", feedback: "Feedback", howWas: "Aapka experience kaisa raha?", feedbackHelp: "Aapka feedback Destino AI ko behtar banane mein madad karta hai.", addComment: "Comment likhiye....", submitRating: "Rating bhejo: {n}", r1: "Bahut bura", r2: "Bura", r3: "Theek", r4: "Achha", r5: "Bahut badhiya", thanks: "Feedback ke liye shukriya!", feedbackFail: "Feedback nahi gaya. Dobara try karo.", pickRating: "Rating chuniye", close: "Band karo", back: "Wapas", expand: "Poori screen", shrink: "Chhoti window",
   },
   hi: {
     newChat: "नई चैट", newChatTitle: "नई चैट शुरू करें", newChatDone: "नई चैट शुरू हो गई", undo: "वापस लें",
@@ -64,7 +66,7 @@ const UI = {
     aiAssistant: "AI सहायक", naturalVoice: "प्राकृतिक आवाज़", deviceVoice: "डिवाइस की आवाज़",
     trySaying: "ऐसे बोलकर देखें", you: "आप",
     s0: "जयपुर में होटल", s1: "दिल्ली से गोवा फ्लाइट", s2: "मुंबई से पुणे बस", s3: "जयपुर में बाइक राइड", s4: "बेंगलुरु एयरपोर्ट कैब", s5: "दूध और ब्रेड मँगवाएँ",
-    listening: "सुन रही हूँ...", thinking: "सोच रही हूँ... आप अगला संदेश लिख सकते हैं", placeholder: "किसी भी भाषा में DestinoWay को लिखें...",
+    listening: "सुन रही हूँ...", thinking: "सोच रही हूँ... आप अगला संदेश लिख सकते हैं", placeholder: "किसी भी भाषा में Destino को लिखें...",
     tapSpeak: "दबाएँ और बोलें", stopListening: "सुनना बंद करें", liveBar: "सुन रही हूँ... अब बोलिए। बंद करने के लिए माइक दबाएँ।",
     hearing: "सुन रही हूँ...", understanding: "समझ रही हूँ...", voiceInput: "आवाज़ से लिखें", voiceLanguage: "आवाज़ की भाषा", send: "भेजें",
     interrupted: "यह खोज बीच में रुक गई।", searchAgain: "फिर से खोजें", oldResults: "पुराने नतीजे सेव नहीं होते।", showAgain: "फिर दिखाएँ",
@@ -84,6 +86,7 @@ const UI = {
     "stop.unsupported": "यहाँ आवाज़ से लिखना नहीं चलता। संदेश लिखें।",
     "stop.server": "आवाज़ अभी व्यस्त है। संदेश लिखें, या एक मिनट बाद कोशिश करें।",
     "stop.other": "आवाज़ मोड बंद हो गया।",
+    assistantSub: "आपका यात्रा और लाइफस्टाइल सहायक", giveFeedback: "फ़ीडबैक दें", feedback: "फ़ीडबैक", howWas: "आपका अनुभव कैसा रहा?", feedbackHelp: "आपका फ़ीडबैक Destino AI को बेहतर बनाने में मदद करता है।", addComment: "टिप्पणी लिखें....", submitRating: "रेटिंग भेजें: {n}", r1: "बहुत बुरा", r2: "बुरा", r3: "ठीक", r4: "अच्छा", r5: "बहुत बढ़िया", thanks: "फ़ीडबैक के लिए धन्यवाद!", feedbackFail: "फ़ीडबैक नहीं भेजा जा सका। फिर कोशिश करें।", pickRating: "रेटिंग चुनें", close: "बंद करें", back: "वापस", expand: "पूरी स्क्रीन", shrink: "छोटी विंडो",
   },
   mr: {
     newChat: "नवीन चॅट", newChatTitle: "नवीन चॅट सुरू करा", newChatDone: "नवीन चॅट सुरू झाली", undo: "परत घ्या",
@@ -91,7 +94,7 @@ const UI = {
     aiAssistant: "AI सहाय्यक", naturalVoice: "नैसर्गिक आवाज", deviceVoice: "डिव्हाइसचा आवाज",
     trySaying: "असं बोलून पाहा", you: "तुम्ही",
     s0: "जयपूरमध्ये हॉटेल", s1: "दिल्ली ते गोवा फ्लाइट", s2: "मुंबई ते पुणे बस", s3: "जयपूरमध्ये बाइक राइड", s4: "बेंगळुरू एअरपोर्ट कॅब", s5: "दूध आणि ब्रेड मागवा",
-    listening: "ऐकत आहे...", thinking: "विचार करत आहे... तुम्ही पुढचा संदेश लिहू शकता", placeholder: "कोणत्याही भाषेत DestinoWay ला लिहा...",
+    listening: "ऐकत आहे...", thinking: "विचार करत आहे... तुम्ही पुढचा संदेश लिहू शकता", placeholder: "कोणत्याही भाषेत Destino ला लिहा...",
     tapSpeak: "दाबा आणि बोला", stopListening: "ऐकणं थांबवा", liveBar: "ऐकत आहे... आता बोला. थांबवण्यासाठी माइक दाबा.",
     hearing: "ऐकत आहे...", understanding: "समजून घेत आहे...", voiceInput: "आवाजाने लिहा", voiceLanguage: "आवाजाची भाषा", send: "पाठवा",
     interrupted: "हा शोध मध्येच थांबला.", searchAgain: "पुन्हा शोधा", oldResults: "जुने निकाल जतन होत नाहीत.", showAgain: "पुन्हा दाखवा",
@@ -111,6 +114,7 @@ const UI = {
     "stop.unsupported": "इथे आवाजाने लिहिता येत नाही. संदेश लिहा.",
     "stop.server": "आवाज सध्या व्यस्त आहे. संदेश लिहा, किंवा एका मिनिटाने प्रयत्न करा.",
     "stop.other": "आवाज मोड बंद झाला.",
+    assistantSub: "तुमचा प्रवास आणि लाइफस्टाइल सहाय्यक", giveFeedback: "अभिप्राय द्या", feedback: "अभिप्राय", howWas: "तुमचा अनुभव कसा होता?", feedbackHelp: "तुमचा अभिप्राय Destino AI सुधारायला मदत करतो.", addComment: "टिप्पणी लिहा....", submitRating: "रेटिंग पाठवा: {n}", r1: "खूप वाईट", r2: "वाईट", r3: "ठीक", r4: "चांगलं", r5: "उत्कृष्ट", thanks: "अभिप्रायाबद्दल धन्यवाद!", feedbackFail: "अभिप्राय पाठवता आला नाही. पुन्हा प्रयत्न करा.", pickRating: "रेटिंग निवडा", close: "बंद करा", back: "मागे", expand: "पूर्ण स्क्रीन", shrink: "लहान विंडो",
   },
   bn: {
     newChat: "নতুন চ্যাট", newChatTitle: "নতুন চ্যাট শুরু করুন", newChatDone: "নতুন চ্যাট শুরু হয়েছে", undo: "ফিরিয়ে নিন",
@@ -118,7 +122,7 @@ const UI = {
     aiAssistant: "AI সহকারী", naturalVoice: "স্বাভাবিক কণ্ঠ", deviceVoice: "ডিভাইসের কণ্ঠ",
     trySaying: "এভাবে বলে দেখুন", you: "আপনি",
     s0: "জয়পুরে হোটেল", s1: "দিল্লি থেকে গোয়া ফ্লাইট", s2: "মুম্বাই থেকে পুনে বাস", s3: "জয়পুরে বাইক রাইড", s4: "বেঙ্গালুরু এয়ারপোর্ট ক্যাব", s5: "দুধ আর পাউরুটি অর্ডার করুন",
-    listening: "শুনছি...", thinking: "ভাবছি... আপনি পরের মেসেজ লিখতে পারেন", placeholder: "যেকোনো ভাষায় DestinoWay-কে লিখুন...",
+    listening: "শুনছি...", thinking: "ভাবছি... আপনি পরের মেসেজ লিখতে পারেন", placeholder: "যেকোনো ভাষায় Destino-কে লিখুন...",
     tapSpeak: "চাপুন আর বলুন", stopListening: "শোনা বন্ধ করুন", liveBar: "শুনছি... এখন বলুন। বন্ধ করতে মাইক চাপুন।",
     hearing: "শুনছি...", understanding: "বুঝছি...", voiceInput: "কণ্ঠে লিখুন", voiceLanguage: "কণ্ঠের ভাষা", send: "পাঠান",
     interrupted: "এই খোঁজ মাঝপথে থেমে গেছে।", searchAgain: "আবার খুঁজুন", oldResults: "পুরনো ফলাফল রাখা হয় না।", showAgain: "আবার দেখান",
@@ -138,6 +142,7 @@ const UI = {
     "stop.unsupported": "এখানে কণ্ঠে লেখা যায় না। মেসেজ লিখুন।",
     "stop.server": "কণ্ঠ এখন ব্যস্ত। মেসেজ লিখুন, বা এক মিনিট পরে চেষ্টা করুন।",
     "stop.other": "কণ্ঠ মোড বন্ধ হয়েছে।",
+    assistantSub: "আপনার ভ্রমণ ও লাইফস্টাইল সহকারী", giveFeedback: "মতামত দিন", feedback: "মতামত", howWas: "আপনার অভিজ্ঞতা কেমন ছিল?", feedbackHelp: "আপনার মতামত Destino AI-কে আরও ভালো করতে সাহায্য করে।", addComment: "মন্তব্য লিখুন....", submitRating: "রেটিং পাঠান: {n}", r1: "খুব খারাপ", r2: "খারাপ", r3: "ঠিক আছে", r4: "ভালো", r5: "দারুণ", thanks: "মতামতের জন্য ধন্যবাদ!", feedbackFail: "মতামত পাঠানো যায়নি। আবার চেষ্টা করুন।", pickRating: "রেটিং বেছে নিন", close: "বন্ধ করুন", back: "ফিরে যান", expand: "পূর্ণ স্ক্রিন", shrink: "ছোট উইন্ডো",
   },
   pa: {
     newChat: "ਨਵੀਂ ਚੈਟ", newChatTitle: "ਨਵੀਂ ਚੈਟ ਸ਼ੁਰੂ ਕਰੋ", newChatDone: "ਨਵੀਂ ਚੈਟ ਸ਼ੁਰੂ ਹੋ ਗਈ", undo: "ਵਾਪਸ ਲਓ",
@@ -145,7 +150,7 @@ const UI = {
     aiAssistant: "AI ਸਹਾਇਕ", naturalVoice: "ਕੁਦਰਤੀ ਆਵਾਜ਼", deviceVoice: "ਡਿਵਾਈਸ ਦੀ ਆਵਾਜ਼",
     trySaying: "ਇਸ ਤਰ੍ਹਾਂ ਬੋਲ ਕੇ ਦੇਖੋ", you: "ਤੁਸੀਂ",
     s0: "ਜੈਪੁਰ ਵਿੱਚ ਹੋਟਲ", s1: "ਦਿੱਲੀ ਤੋਂ ਗੋਆ ਫਲਾਈਟ", s2: "ਮੁੰਬਈ ਤੋਂ ਪੁਣੇ ਬੱਸ", s3: "ਜੈਪੁਰ ਵਿੱਚ ਬਾਈਕ ਰਾਈਡ", s4: "ਬੰਗਲੌਰ ਏਅਰਪੋਰਟ ਕੈਬ", s5: "ਦੁੱਧ ਅਤੇ ਬ੍ਰੈੱਡ ਮੰਗਵਾਓ",
-    listening: "ਸੁਣ ਰਹੀ ਹਾਂ...", thinking: "ਸੋਚ ਰਹੀ ਹਾਂ... ਤੁਸੀਂ ਅਗਲਾ ਸੁਨੇਹਾ ਲਿਖ ਸਕਦੇ ਹੋ", placeholder: "ਕਿਸੇ ਵੀ ਭਾਸ਼ਾ ਵਿੱਚ DestinoWay ਨੂੰ ਲਿਖੋ...",
+    listening: "ਸੁਣ ਰਹੀ ਹਾਂ...", thinking: "ਸੋਚ ਰਹੀ ਹਾਂ... ਤੁਸੀਂ ਅਗਲਾ ਸੁਨੇਹਾ ਲਿਖ ਸਕਦੇ ਹੋ", placeholder: "ਕਿਸੇ ਵੀ ਭਾਸ਼ਾ ਵਿੱਚ Destino ਨੂੰ ਲਿਖੋ...",
     tapSpeak: "ਦਬਾਓ ਅਤੇ ਬੋਲੋ", stopListening: "ਸੁਣਨਾ ਬੰਦ ਕਰੋ", liveBar: "ਸੁਣ ਰਹੀ ਹਾਂ... ਹੁਣ ਬੋਲੋ। ਬੰਦ ਕਰਨ ਲਈ ਮਾਈਕ ਦਬਾਓ।",
     hearing: "ਸੁਣ ਰਹੀ ਹਾਂ...", understanding: "ਸਮਝ ਰਹੀ ਹਾਂ...", voiceInput: "ਆਵਾਜ਼ ਨਾਲ ਲਿਖੋ", voiceLanguage: "ਆਵਾਜ਼ ਦੀ ਭਾਸ਼ਾ", send: "ਭੇਜੋ",
     interrupted: "ਇਹ ਖੋਜ ਵਿਚਕਾਰ ਰੁਕ ਗਈ।", searchAgain: "ਫਿਰ ਖੋਜੋ", oldResults: "ਪੁਰਾਣੇ ਨਤੀਜੇ ਸੰਭਾਲੇ ਨਹੀਂ ਜਾਂਦੇ।", showAgain: "ਫਿਰ ਦਿਖਾਓ",
@@ -165,6 +170,7 @@ const UI = {
     "stop.unsupported": "ਇੱਥੇ ਆਵਾਜ਼ ਨਾਲ ਲਿਖਣਾ ਨਹੀਂ ਚੱਲਦਾ। ਸੁਨੇਹਾ ਲਿਖੋ।",
     "stop.server": "ਆਵਾਜ਼ ਹੁਣ ਰੁੱਝੀ ਹੋਈ ਹੈ। ਸੁਨੇਹਾ ਲਿਖੋ, ਜਾਂ ਇੱਕ ਮਿੰਟ ਬਾਅਦ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
     "stop.other": "ਆਵਾਜ਼ ਮੋਡ ਬੰਦ ਹੋ ਗਿਆ।",
+    assistantSub: "ਤੁਹਾਡਾ ਸਫ਼ਰ ਅਤੇ ਲਾਈਫਸਟਾਈਲ ਸਹਾਇਕ", giveFeedback: "ਫੀਡਬੈਕ ਦਿਓ", feedback: "ਫੀਡਬੈਕ", howWas: "ਤੁਹਾਡਾ ਤਜਰਬਾ ਕਿਵੇਂ ਰਿਹਾ?", feedbackHelp: "ਤੁਹਾਡਾ ਫੀਡਬੈਕ Destino AI ਨੂੰ ਬਿਹਤਰ ਬਣਾਉਣ ਵਿੱਚ ਮਦਦ ਕਰਦਾ ਹੈ।", addComment: "ਟਿੱਪਣੀ ਲਿਖੋ....", submitRating: "ਰੇਟਿੰਗ ਭੇਜੋ: {n}", r1: "ਬਹੁਤ ਮਾੜਾ", r2: "ਮਾੜਾ", r3: "ਠੀਕ", r4: "ਵਧੀਆ", r5: "ਸ਼ਾਨਦਾਰ", thanks: "ਫੀਡਬੈਕ ਲਈ ਧੰਨਵਾਦ!", feedbackFail: "ਫੀਡਬੈਕ ਨਹੀਂ ਭੇਜਿਆ ਜਾ ਸਕਿਆ। ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।", pickRating: "ਰੇਟਿੰਗ ਚੁਣੋ", close: "ਬੰਦ ਕਰੋ", back: "ਵਾਪਸ", expand: "ਪੂਰੀ ਸਕ੍ਰੀਨ", shrink: "ਛੋਟੀ ਵਿੰਡੋ",
   },
   gu: {
     newChat: "નવી ચેટ", newChatTitle: "નવી ચેટ શરૂ કરો", newChatDone: "નવી ચેટ શરૂ થઈ", undo: "પાછું લો",
@@ -172,7 +178,7 @@ const UI = {
     aiAssistant: "AI સહાયક", naturalVoice: "કુદરતી અવાજ", deviceVoice: "ડિવાઇસનો અવાજ",
     trySaying: "આ રીતે બોલી જુઓ", you: "તમે",
     s0: "જયપુરમાં હોટેલ", s1: "દિલ્હીથી ગોવા ફ્લાઇટ", s2: "મુંબઈથી પુણે બસ", s3: "જયપુરમાં બાઇક રાઇડ", s4: "બેંગલુરુ એરપોર્ટ કેબ", s5: "દૂધ અને બ્રેડ મંગાવો",
-    listening: "સાંભળું છું...", thinking: "વિચારું છું... તમે આગળનો મેસેજ લખી શકો", placeholder: "કોઈ પણ ભાષામાં DestinoWay ને લખો...",
+    listening: "સાંભળું છું...", thinking: "વિચારું છું... તમે આગળનો મેસેજ લખી શકો", placeholder: "કોઈ પણ ભાષામાં Destino ને લખો...",
     tapSpeak: "દબાવો અને બોલો", stopListening: "સાંભળવાનું બંધ કરો", liveBar: "સાંભળું છું... હવે બોલો. બંધ કરવા માઇક દબાવો.",
     hearing: "સાંભળું છું...", understanding: "સમજું છું...", voiceInput: "અવાજથી લખો", voiceLanguage: "અવાજની ભાષા", send: "મોકલો",
     interrupted: "આ શોધ વચ્ચે અટકી ગઈ.", searchAgain: "ફરી શોધો", oldResults: "જૂનાં પરિણામ સાચવાતાં નથી.", showAgain: "ફરી બતાવો",
@@ -192,6 +198,7 @@ const UI = {
     "stop.unsupported": "અહીં અવાજથી લખી શકાતું નથી. મેસેજ લખો.",
     "stop.server": "અવાજ હાલ વ્યસ્ત છે. મેસેજ લખો, અથવા એક મિનિટ પછી પ્રયત્ન કરો.",
     "stop.other": "અવાજ મોડ બંધ થયો.",
+    assistantSub: "તમારો પ્રવાસ અને લાઇફસ્ટાઇલ સહાયક", giveFeedback: "પ્રતિસાદ આપો", feedback: "પ્રતિસાદ", howWas: "તમારો અનુભવ કેવો રહ્યો?", feedbackHelp: "તમારો પ્રતિસાદ Destino AI ને વધુ સારું બનાવવામાં મદદ કરે છે.", addComment: "ટિપ્પણી લખો....", submitRating: "રેટિંગ મોકલો: {n}", r1: "ખૂબ ખરાબ", r2: "ખરાબ", r3: "ઠીક", r4: "સારું", r5: "ઉત્તમ", thanks: "પ્રતિસાદ બદલ આભાર!", feedbackFail: "પ્રતિસાદ મોકલી શકાયો નહીં. ફરી પ્રયત્ન કરો.", pickRating: "રેટિંગ પસંદ કરો", close: "બંધ કરો", back: "પાછા", expand: "પૂર્ણ સ્ક્રીન", shrink: "નાની વિન્ડો",
   },
   ta: {
     newChat: "புதிய சாட்", newChatTitle: "புதிய சாட் தொடங்கு", newChatDone: "புதிய சாட் தொடங்கியது", undo: "திரும்பப் பெறு",
@@ -199,7 +206,7 @@ const UI = {
     aiAssistant: "AI உதவியாளர்", naturalVoice: "இயல்பான குரல்", deviceVoice: "சாதனக் குரல்",
     trySaying: "இப்படிச் சொல்லிப் பாருங்கள்", you: "நீங்கள்",
     s0: "ஜெய்ப்பூரில் ஹோட்டல்", s1: "டெல்லியிலிருந்து கோவா விமானம்", s2: "மும்பையிலிருந்து புனே பஸ்", s3: "ஜெய்ப்பூரில் பைக் ரைடு", s4: "பெங்களூரு விமான நிலைய கேப்", s5: "பால் மற்றும் பிரெட் ஆர்டர் செய்",
-    listening: "கேட்கிறேன்...", thinking: "யோசிக்கிறேன்... அடுத்த செய்தியை நீங்கள் எழுதலாம்", placeholder: "எந்த மொழியிலும் DestinoWay-க்கு எழுதுங்கள்...",
+    listening: "கேட்கிறேன்...", thinking: "யோசிக்கிறேன்... அடுத்த செய்தியை நீங்கள் எழுதலாம்", placeholder: "எந்த மொழியிலும் Destino-க்கு எழுதுங்கள்...",
     tapSpeak: "அழுத்திப் பேசுங்கள்", stopListening: "கேட்பதை நிறுத்து", liveBar: "கேட்கிறேன்... இப்போது பேசுங்கள். நிறுத்த மைக்கை அழுத்துங்கள்.",
     hearing: "கேட்கிறேன்...", understanding: "புரிந்துகொள்கிறேன்...", voiceInput: "குரலில் எழுது", voiceLanguage: "குரல் மொழி", send: "அனுப்பு",
     interrupted: "இந்தத் தேடல் இடையில் நின்றுவிட்டது.", searchAgain: "மீண்டும் தேடு", oldResults: "பழைய முடிவுகள் சேமிக்கப்படுவதில்லை.", showAgain: "மீண்டும் காட்டு",
@@ -219,6 +226,7 @@ const UI = {
     "stop.unsupported": "இங்கே குரலில் எழுத முடியாது. செய்தி எழுதுங்கள்.",
     "stop.server": "குரல் இப்போது பிஸியாக உள்ளது. செய்தி எழுதுங்கள், அல்லது ஒரு நிமிடம் கழித்து முயற்சிக்கவும்.",
     "stop.other": "குரல் முறை நின்றது.",
+    assistantSub: "உங்கள் பயண மற்றும் வாழ்க்கைமுறை உதவியாளர்", giveFeedback: "கருத்து தெரிவி", feedback: "கருத்து", howWas: "உங்கள் அனுபவம் எப்படி இருந்தது?", feedbackHelp: "உங்கள் கருத்து Destino AI-ஐ மேம்படுத்த உதவுகிறது.", addComment: "கருத்தை எழுதுங்கள்....", submitRating: "மதிப்பீடு அனுப்பு: {n}", r1: "மிக மோசம்", r2: "மோசம்", r3: "சுமார்", r4: "நன்று", r5: "அருமை", thanks: "உங்கள் கருத்துக்கு நன்றி!", feedbackFail: "கருத்தை அனுப்ப முடியவில்லை. மீண்டும் முயற்சிக்கவும்.", pickRating: "மதிப்பீட்டைத் தேர்ந்தெடுங்கள்", close: "மூடு", back: "பின்செல்", expand: "முழுத் திரை", shrink: "சிறிய சாளரம்",
   },
   te: {
     newChat: "కొత్త చాట్", newChatTitle: "కొత్త చాట్ ప్రారంభించండి", newChatDone: "కొత్త చాట్ మొదలైంది", undo: "వెనక్కి తీసుకోండి",
@@ -226,7 +234,7 @@ const UI = {
     aiAssistant: "AI సహాయకురాలు", naturalVoice: "సహజ స్వరం", deviceVoice: "పరికరం స్వరం",
     trySaying: "ఇలా చెప్పి చూడండి", you: "మీరు",
     s0: "జైపూర్‌లో హోటల్", s1: "ఢిల్లీ నుంచి గోవా ఫ్లైట్", s2: "ముంబై నుంచి పుణె బస్", s3: "జైపూర్‌లో బైక్ రైడ్", s4: "బెంగళూరు ఎయిర్‌పోర్ట్ క్యాబ్", s5: "పాలు మరియు బ్రెడ్ ఆర్డర్ చేయండి",
-    listening: "వింటున్నాను...", thinking: "ఆలోచిస్తున్నాను... మీరు తర్వాతి సందేశం రాయవచ్చు", placeholder: "ఏ భాషలోనైనా DestinoWay కు రాయండి...",
+    listening: "వింటున్నాను...", thinking: "ఆలోచిస్తున్నాను... మీరు తర్వాతి సందేశం రాయవచ్చు", placeholder: "ఏ భాషలోనైనా Destino కు రాయండి...",
     tapSpeak: "నొక్కి మాట్లాడండి", stopListening: "వినడం ఆపండి", liveBar: "వింటున్నాను... ఇప్పుడు మాట్లాడండి. ఆపడానికి మైక్ నొక్కండి.",
     hearing: "వింటున్నాను...", understanding: "అర్థం చేసుకుంటున్నాను...", voiceInput: "స్వరంతో రాయండి", voiceLanguage: "స్వర భాష", send: "పంపండి",
     interrupted: "ఈ వెతుకులాట మధ్యలో ఆగిపోయింది.", searchAgain: "మళ్ళీ వెతకండి", oldResults: "పాత ఫలితాలు సేవ్ కావు.", showAgain: "మళ్ళీ చూపించు",
@@ -246,6 +254,7 @@ const UI = {
     "stop.unsupported": "ఇక్కడ స్వరంతో రాయడం కుదరదు. సందేశం రాయండి.",
     "stop.server": "స్వరం ఇప్పుడు బిజీగా ఉంది. సందేశం రాయండి, లేదా ఒక నిమిషం తర్వాత ప్రయత్నించండి.",
     "stop.other": "స్వర మోడ్ ఆగిపోయింది.",
+    assistantSub: "మీ ప్రయాణ మరియు జీవనశైలి సహాయకురాలు", giveFeedback: "అభిప్రాయం ఇవ్వండి", feedback: "అభిప్రాయం", howWas: "మీ అనుభవం ఎలా ఉంది?", feedbackHelp: "మీ అభిప్రాయం Destino AI ని మెరుగుపరచడానికి సహాయపడుతుంది.", addComment: "వ్యాఖ్య రాయండి....", submitRating: "రేటింగ్ పంపండి: {n}", r1: "చాలా చెడ్డది", r2: "చెడ్డది", r3: "పర్వాలేదు", r4: "బాగుంది", r5: "అద్భుతం", thanks: "మీ అభిప్రాయానికి ధన్యవాదాలు!", feedbackFail: "అభిప్రాయం పంపలేకపోయాం. మళ్ళీ ప్రయత్నించండి.", pickRating: "రేటింగ్ ఎంచుకోండి", close: "మూసివేయండి", back: "వెనక్కి", expand: "పూర్తి స్క్రీన్", shrink: "చిన్న విండో",
   },
   kn: {
     newChat: "ಹೊಸ ಚಾಟ್", newChatTitle: "ಹೊಸ ಚಾಟ್ ಪ್ರಾರಂಭಿಸಿ", newChatDone: "ಹೊಸ ಚಾಟ್ ಆರಂಭವಾಯಿತು", undo: "ಹಿಂಪಡೆಯಿರಿ",
@@ -253,7 +262,7 @@ const UI = {
     aiAssistant: "AI ಸಹಾಯಕಿ", naturalVoice: "ಸಹಜ ಧ್ವನಿ", deviceVoice: "ಸಾಧನದ ಧ್ವನಿ",
     trySaying: "ಹೀಗೆ ಹೇಳಿ ನೋಡಿ", you: "ನೀವು",
     s0: "ಜೈಪುರದಲ್ಲಿ ಹೋಟೆಲ್", s1: "ದೆಹಲಿಯಿಂದ ಗೋವಾ ಫ್ಲೈಟ್", s2: "ಮುಂಬೈಯಿಂದ ಪುಣೆ ಬಸ್", s3: "ಜೈಪುರದಲ್ಲಿ ಬೈಕ್ ರೈಡ್", s4: "ಬೆಂಗಳೂರು ಏರ್‌ಪೋರ್ಟ್ ಕ್ಯಾಬ್", s5: "ಹಾಲು ಮತ್ತು ಬ್ರೆಡ್ ಆರ್ಡರ್ ಮಾಡಿ",
-    listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ...", thinking: "ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ... ನೀವು ಮುಂದಿನ ಸಂದೇಶ ಬರೆಯಬಹುದು", placeholder: "ಯಾವುದೇ ಭಾಷೆಯಲ್ಲಿ DestinoWay ಗೆ ಬರೆಯಿರಿ...",
+    listening: "ಕೇಳುತ್ತಿದ್ದೇನೆ...", thinking: "ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ... ನೀವು ಮುಂದಿನ ಸಂದೇಶ ಬರೆಯಬಹುದು", placeholder: "ಯಾವುದೇ ಭಾಷೆಯಲ್ಲಿ Destino ಗೆ ಬರೆಯಿರಿ...",
     tapSpeak: "ಒತ್ತಿ ಮಾತನಾಡಿ", stopListening: "ಕೇಳುವುದನ್ನು ನಿಲ್ಲಿಸಿ", liveBar: "ಕೇಳುತ್ತಿದ್ದೇನೆ... ಈಗ ಮಾತನಾಡಿ. ನಿಲ್ಲಿಸಲು ಮೈಕ್ ಒತ್ತಿ.",
     hearing: "ಕೇಳುತ್ತಿದ್ದೇನೆ...", understanding: "ಅರ್ಥ ಮಾಡಿಕೊಳ್ಳುತ್ತಿದ್ದೇನೆ...", voiceInput: "ಧ್ವನಿಯಿಂದ ಬರೆಯಿರಿ", voiceLanguage: "ಧ್ವನಿ ಭಾಷೆ", send: "ಕಳುಹಿಸಿ",
     interrupted: "ಈ ಹುಡುಕಾಟ ಮಧ್ಯದಲ್ಲಿ ನಿಂತಿತು.", searchAgain: "ಮತ್ತೆ ಹುಡುಕಿ", oldResults: "ಹಳೆಯ ಫಲಿತಾಂಶಗಳನ್ನು ಉಳಿಸಲಾಗುವುದಿಲ್ಲ.", showAgain: "ಮತ್ತೆ ತೋರಿಸಿ",
@@ -273,6 +282,7 @@ const UI = {
     "stop.unsupported": "ಇಲ್ಲಿ ಧ್ವನಿಯಿಂದ ಬರೆಯಲು ಆಗುವುದಿಲ್ಲ. ಸಂದೇಶ ಬರೆಯಿರಿ.",
     "stop.server": "ಧ್ವನಿ ಈಗ ಬ್ಯುಸಿಯಾಗಿದೆ. ಸಂದೇಶ ಬರೆಯಿರಿ, ಅಥವಾ ಒಂದು ನಿಮಿಷದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
     "stop.other": "ಧ್ವನಿ ಮೋಡ್ ನಿಂತಿತು.",
+    assistantSub: "ನಿಮ್ಮ ಪ್ರಯಾಣ ಮತ್ತು ಜೀವನಶೈಲಿ ಸಹಾಯಕಿ", giveFeedback: "ಪ್ರತಿಕ್ರಿಯೆ ನೀಡಿ", feedback: "ಪ್ರತಿಕ್ರಿಯೆ", howWas: "ನಿಮ್ಮ ಅನುಭವ ಹೇಗಿತ್ತು?", feedbackHelp: "ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆ Destino AI ಅನ್ನು ಉತ್ತಮಗೊಳಿಸಲು ಸಹಾಯ ಮಾಡುತ್ತದೆ.", addComment: "ಕಾಮೆಂಟ್ ಬರೆಯಿರಿ....", submitRating: "ರೇಟಿಂಗ್ ಕಳುಹಿಸಿ: {n}", r1: "ತುಂಬಾ ಕೆಟ್ಟದು", r2: "ಕೆಟ್ಟದು", r3: "ಸರಿ", r4: "ಚೆನ್ನಾಗಿದೆ", r5: "ಅತ್ಯುತ್ತಮ", thanks: "ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಗೆ ಧನ್ಯವಾದಗಳು!", feedbackFail: "ಪ್ರತಿಕ್ರಿಯೆ ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.", pickRating: "ರೇಟಿಂಗ್ ಆಯ್ಕೆ ಮಾಡಿ", close: "ಮುಚ್ಚಿ", back: "ಹಿಂದೆ", expand: "ಪೂರ್ಣ ಪರದೆ", shrink: "ಸಣ್ಣ ವಿಂಡೋ",
   },
   ml: {
     newChat: "പുതിയ ചാറ്റ്", newChatTitle: "പുതിയ ചാറ്റ് തുടങ്ങുക", newChatDone: "പുതിയ ചാറ്റ് തുടങ്ങി", undo: "തിരിച്ചെടുക്കുക",
@@ -280,7 +290,7 @@ const UI = {
     aiAssistant: "AI സഹായി", naturalVoice: "സ്വാഭാവിക ശബ്ദം", deviceVoice: "ഉപകരണ ശബ്ദം",
     trySaying: "ഇങ്ങനെ പറഞ്ഞുനോക്കൂ", you: "നിങ്ങൾ",
     s0: "ജയ്പൂരിൽ ഹോട്ടൽ", s1: "ഡൽഹിയിൽ നിന്ന് ഗോവ ഫ്ലൈറ്റ്", s2: "മുംബൈയിൽ നിന്ന് പൂനെ ബസ്", s3: "ജയ്പൂരിൽ ബൈക്ക് റൈഡ്", s4: "ബാംഗ്ലൂർ എയർപോർട്ട് ക്യാബ്", s5: "പാലും ബ്രെഡും ഓർഡർ ചെയ്യുക",
-    listening: "കേൾക്കുന്നു...", thinking: "ആലോചിക്കുന്നു... അടുത്ത സന്ദേശം എഴുതാം", placeholder: "ഏത് ഭാഷയിലും DestinoWay-ക്ക് എഴുതൂ...",
+    listening: "കേൾക്കുന്നു...", thinking: "ആലോചിക്കുന്നു... അടുത്ത സന്ദേശം എഴുതാം", placeholder: "ഏത് ഭാഷയിലും Destino-ക്ക് എഴുതൂ...",
     tapSpeak: "അമർത്തി സംസാരിക്കൂ", stopListening: "കേൾക്കുന്നത് നിർത്തുക", liveBar: "കേൾക്കുന്നു... ഇപ്പോൾ സംസാരിക്കൂ. നിർത്താൻ മൈക്ക് അമർത്തൂ.",
     hearing: "കേൾക്കുന്നു...", understanding: "മനസ്സിലാക്കുന്നു...", voiceInput: "ശബ്ദത്തിൽ എഴുതുക", voiceLanguage: "ശബ്ദ ഭാഷ", send: "അയയ്ക്കുക",
     interrupted: "ഈ തിരയൽ ഇടയ്ക്ക് നിന്നുപോയി.", searchAgain: "വീണ്ടും തിരയുക", oldResults: "പഴയ ഫലങ്ങൾ സൂക്ഷിക്കുന്നില്ല.", showAgain: "വീണ്ടും കാണിക്കുക",
@@ -300,6 +310,7 @@ const UI = {
     "stop.unsupported": "ഇവിടെ ശബ്ദത്തിൽ എഴുതാൻ കഴിയില്ല. സന്ദേശം എഴുതൂ.",
     "stop.server": "ശബ്ദം ഇപ്പോൾ തിരക്കിലാണ്. സന്ദേശം എഴുതൂ, അല്ലെങ്കിൽ ഒരു മിനിറ്റ് കഴിഞ്ഞ് ശ്രമിക്കൂ.",
     "stop.other": "ശബ്ദ മോഡ് നിന്നു.",
+    assistantSub: "നിങ്ങളുടെ യാത്രാ, ജീവിതശൈലി സഹായി", giveFeedback: "അഭിപ്രായം നൽകുക", feedback: "അഭിപ്രായം", howWas: "നിങ്ങളുടെ അനുഭവം എങ്ങനെയായിരുന്നു?", feedbackHelp: "നിങ്ങളുടെ അഭിപ്രായം Destino AI മെച്ചപ്പെടുത്താൻ സഹായിക്കുന്നു.", addComment: "അഭിപ്രായം എഴുതൂ....", submitRating: "റേറ്റിംഗ് അയയ്ക്കുക: {n}", r1: "വളരെ മോശം", r2: "മോശം", r3: "കുഴപ്പമില്ല", r4: "നല്ലത്", r5: "മികച്ചത്", thanks: "അഭിപ്രായത്തിന് നന്ദി!", feedbackFail: "അഭിപ്രായം അയയ്ക്കാനായില്ല. വീണ്ടും ശ്രമിക്കൂ.", pickRating: "റേറ്റിംഗ് തിരഞ്ഞെടുക്കൂ", close: "അടയ്ക്കുക", back: "തിരികെ", expand: "പൂർണ്ണ സ്ക്രീൻ", shrink: "ചെറിയ വിൻഡോ",
   },
 };
 

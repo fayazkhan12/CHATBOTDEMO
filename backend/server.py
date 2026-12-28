@@ -1676,6 +1676,43 @@ async def featured():
     return result
 
 
+# ---------- feedback (the chat's "Give Feedback": 1 to 5 and a comment) ----------
+class FeedbackIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=500)
+    lang: str = Field(default="", max_length=12)
+    session: str = Field(default="", max_length=64)     # the chat's own id, to see one conversation's ratings together
+
+
+@api.post("/feedback")
+async def give_feedback(body: FeedbackIn, request: Request, user=Depends(optional_user)):
+    _rate_limit(f"feedback:{_client_ip(request)}", 10, 3600)
+    doc = {
+        "feedback_id": uuid.uuid4().hex[:12],
+        "rating": body.rating,
+        "comment": " ".join(body.comment.split())[:500],
+        "lang": body.lang,
+        "session": body.session,
+        "user_id": user["user_id"] if user else None,
+        "page": "embed" if "embed=1" in (request.headers.get("referer") or "") else "web",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.feedback.insert_one(dict(doc))
+    return {"status": "success", "feedback_id": doc["feedback_id"]}
+
+
+@api.get("/feedback")
+async def list_feedback(request: Request, limit: int = 100):
+    """For the team: the latest ratings. Needs the header X-Admin-Key = FEEDBACK_ADMIN_KEY (set on Render)."""
+    key = os.environ.get("FEEDBACK_ADMIN_KEY", "")
+    if not key or not hmac.compare_digest(request.headers.get("x-admin-key", ""), key):
+        raise HTTPException(status_code=403, detail="Not allowed")
+    rows = await db.feedback.find({}, {"_id": 0}).sort("created_at", -1).limit(max(1, min(int(limit), 500))).to_list(500)
+    count = len(rows)
+    average = round(sum(r.get("rating", 0) for r in rows) / count, 2) if count else 0
+    return {"count": count, "average": average, "items": rows}
+
+
 # ---------- trips ----------
 @api.post("/trips")
 async def save_trip(body: TripSaveIn, user=Depends(optional_user)):
