@@ -10,6 +10,7 @@
 //     closest?" or "a cab to my hotel" have something to work with.
 // A different person (another account, or logged out) never sees the previous person's chat.
 import { useSyncExternalStore } from "react";
+import { GROCERY_LIVE } from "./features";
 import { API, http } from "./api";
 import { guardReply } from "./guard";
 import { hasPickIntent, resolvePick } from "./voicecmd";
@@ -24,7 +25,7 @@ const STORAGE_BUDGET = 1_400_000;         // characters of result cards kept in 
 export const GREETING = {
   id: "greet",
   role: "assistant",
-  text: "Namaste! I am DestinoWay, your travel concierge for hotels, flights, buses, rides and groceries. Which language would you like to talk in? Pick one below, or just start talking in any language.",
+  text: "Namaste! I am DestinoWay, your travel concierge for hotels, flights, buses and rides. Which language would you like to talk in? Pick one below, or just start talking in any language.",
 };
 
 // The language the visitor picked at the start ("en", "hi", "hinglish", "mr", "ta"...). Replies follow the language of each
@@ -311,7 +312,7 @@ function chatLang(replyText) {
 export async function runSearch(intent, replyId) {
   const lang = chatLang(state.messages.find((m) => m.id === replyId)?.text);
   if (intent.service === "rides") return runRideQuote(intent, replyId, lang);
-  if (intent.service === "grocery") return runGrocery(intent, replyId, lang);
+  if (intent.service === "grocery") return GROCERY_LIVE ? runGrocery(intent, replyId, lang) : undefined;   // coming soon: the reply says so
   patchMessage(replyId, { searching: intent.service, noResults: false, note: "", widened: false, filters: "", interrupted: undefined, lang });
   try {
     const body = {

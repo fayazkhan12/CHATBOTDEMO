@@ -17,17 +17,17 @@ import { speak, stopSpeaking as cancelSpeech, unlockAudio, playThinkingCue, pref
 
 // The language picked at the start: what the mic listens for (voice) and the line the assistant answers with.
 const LANG_PICKS = [
-  { code: "en", voice: "en-IN", label: "English", line: "Great, let's talk in English. Where would you like to go? Hotels, flights, buses, rides or groceries?" },
-  { code: "hi", voice: "hi-IN", label: "\u0939\u093f\u0928\u094d\u0926\u0940", line: "\u0920\u0940\u0915 \u0939\u0948, \u0939\u093f\u0928\u094d\u0926\u0940 \u092e\u0947\u0902 \u092c\u093e\u0924 \u0915\u0930\u0924\u0947 \u0939\u0948\u0902\u0964 \u092c\u0924\u093e\u0907\u090f, \u0915\u0939\u093e\u0901 \u091c\u093e\u0928\u093e \u0939\u0948? \u0939\u094b\u091f\u0932, \u092b\u094d\u0932\u093e\u0907\u091f, \u092c\u0938, \u0915\u0948\u092c \u092f\u093e \u0917\u094d\u0930\u0949\u0938\u0930\u0940?" },
-  { code: "hinglish", voice: "en-IN", label: "Hinglish", line: "Theek hai, Hinglish mein baat karte hain. Bataiye, kahan jaana hai? Hotel, flight, bus, cab ya grocery?" },
-  { code: "mr", voice: "mr-IN", label: "\u092e\u0930\u093e\u0920\u0940", line: "ठीक आहे, मराठीत बोलूया. सांगा, कुठे जायचं आहे? हॉटेल, फ्लाइट, बस, कॅब की किराणा?" },
-  { code: "bn", voice: "bn-IN", label: "বাংলা", line: "ঠিক আছে, বাংলায় কথা বলি। বলুন, কোথায় যেতে চান? হোটেল, ফ্লাইট, বাস, ক্যাব না মুদিখানা?" },
-  { code: "ta", voice: "ta-IN", label: "தமிழ்", line: "சரி, தமிழில் பேசலாம். எங்கே போக வேண்டும்? ஹோட்டல், விமானம், பஸ், கேப் அல்லது மளிகை?" },
-  { code: "te", voice: "te-IN", label: "తెలుగు", line: "సరే, తెలుగులో మాట్లాడుకుందాం. ఎక్కడికి వెళ్ళాలి? హోటల్, ఫ్లైట్, బస్, క్యాబ్ లేదా కిరాణా?" },
-  { code: "gu", voice: "gu-IN", label: "ગુજરાતી", line: "સારું, ગુજરાતીમાં વાત કરીએ. કહો, ક્યાં જવું છે? હોટેલ, ફ્લાઇટ, બસ, કેબ કે કરિયાણું?" },
-  { code: "pa", voice: "pa-IN", label: "ਪੰਜਾਬੀ", line: "ਠੀਕ ਹੈ, ਪੰਜਾਬੀ ਵਿੱਚ ਗੱਲ ਕਰਦੇ ਹਾਂ। ਦੱਸੋ, ਕਿੱਥੇ ਜਾਣਾ ਹੈ? ਹੋਟਲ, ਫਲਾਈਟ, ਬੱਸ, ਕੈਬ ਜਾਂ ਕਰਿਆਨਾ?" },
-  { code: "kn", voice: "kn-IN", label: "ಕನ್ನಡ", line: "ಸರಿ, ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡೋಣ. ಹೇಳಿ, ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು? ಹೋಟೆಲ್, ಫ್ಲೈಟ್, ಬಸ್, ಕ್ಯಾಬ್ ಅಥವಾ ದಿನಸಿ?" },
-  { code: "ml", voice: "ml-IN", label: "മലയാളം", line: "ശരി, മലയാളത്തിൽ സംസാരിക്കാം. പറയൂ, എവിടേക്കാണ് പോകേണ്ടത്? ഹോട്ടൽ, ഫ്ലൈറ്റ്, ബസ്, ക്യാബ് അല്ലെങ്കിൽ പലചരക്ക്?" },
+  { code: "en", voice: "en-IN", label: "English", line: "Great, let's talk in English. Where would you like to go? Hotels, flights, buses or rides?" },
+  { code: "hi", voice: "hi-IN", label: "\u0939\u093f\u0928\u094d\u0926\u0940", line: "ठीक है, हिन्दी में बात करते हैं। बताइए, कहाँ जाना है? होटल, फ्लाइट, बस या कैब?" },
+  { code: "hinglish", voice: "en-IN", label: "Hinglish", line: "Theek hai, Hinglish mein baat karte hain. Bataiye, kahan jaana hai? Hotel, flight, bus ya cab?" },
+  { code: "mr", voice: "mr-IN", label: "\u092e\u0930\u093e\u0920\u0940", line: "ठीक आहे, मराठीत बोलूया. सांगा, कुठे जायचं आहे? हॉटेल, फ्लाइट, बस की कॅब?" },
+  { code: "bn", voice: "bn-IN", label: "বাংলা", line: "ঠিক আছে, বাংলায় কথা বলি। বলুন, কোথায় যেতে চান? হোটেল, ফ্লাইট, বাস না ক্যাব?" },
+  { code: "ta", voice: "ta-IN", label: "தமிழ்", line: "சரி, தமிழில் பேசலாம். எங்கே போக வேண்டும்? ஹோட்டல், விமானம், பஸ் அல்லது கேப்?" },
+  { code: "te", voice: "te-IN", label: "తెలుగు", line: "సరే, తెలుగులో మాట్లాడుకుందాం. ఎక్కడికి వెళ్ళాలి? హోటల్, ఫ్లైట్, బస్ లేదా క్యాబ్?" },
+  { code: "gu", voice: "gu-IN", label: "ગુજરાતી", line: "સારું, ગુજરાતીમાં વાત કરીએ. કહો, ક્યાં જવું છે? હોટેલ, ફ્લાઇટ, બસ કે કેબ?" },
+  { code: "pa", voice: "pa-IN", label: "ਪੰਜਾਬੀ", line: "ਠੀਕ ਹੈ, ਪੰਜਾਬੀ ਵਿੱਚ ਗੱਲ ਕਰਦੇ ਹਾਂ। ਦੱਸੋ, ਕਿੱਥੇ ਜਾਣਾ ਹੈ? ਹੋਟਲ, ਫਲਾਈਟ, ਬੱਸ ਜਾਂ ਕੈਬ?" },
+  { code: "kn", voice: "kn-IN", label: "ಕನ್ನಡ", line: "ಸರಿ, ಕನ್ನಡದಲ್ಲಿ ಮಾತನಾಡೋಣ. ಹೇಳಿ, ಎಲ್ಲಿಗೆ ಹೋಗಬೇಕು? ಹೋಟೆಲ್, ಫ್ಲೈಟ್, ಬಸ್ ಅಥವಾ ಕ್ಯಾಬ್?" },
+  { code: "ml", voice: "ml-IN", label: "മലയാളം", line: "ശരി, മലയാളത്തിൽ സംസാരിക്കാം. പറയൂ, എവിടേക്കാണ് പോകേണ്ടത്? ഹോട്ടൽ, ഫ്ലൈറ്റ്, ബസ് അല്ലെങ്കിൽ ക്യാബ്?" },
 ];
 
 // Labels under the result cards, in the language the user wrote in

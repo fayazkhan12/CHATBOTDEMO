@@ -1081,6 +1081,11 @@ FIXED = {
         "hinglish": "Ride 30 din aage tak ki schedule ho sakti hai. Kaunsa din aur time?",
         "hi": "राइड 30 दिन आगे तक की शेड्यूल हो सकती है। कौन सा दिन और समय?",
     },
+    "grocery_soon": {
+        "en": "Grocery delivery is coming soon on DestinoWay. Meanwhile I can find you hotels, buses or a ride.",
+        "hinglish": "Grocery delivery DestinoWay pe jald aa rahi hai. Tab tak main aapke liye hotel, bus ya ride dhoondh sakti hoon.",
+        "hi": "किराना डिलीवरी DestinoWay पर जल्द आ रही है। तब तक मैं आपके लिए होटल, बस या राइड ढूँढ सकती हूँ।",
+    },
     "ask_grocery": {
         "en": "What would you like to order? For example, 2 milk, bread and potatoes.",
         "hinglish": "Kya mangwana hai? Jaise 2 doodh, bread aur aloo.",

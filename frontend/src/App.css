@@ -1211,3 +1211,12 @@ a { color: inherit; text-decoration: none; }
   .agent-page.destino .agent-identity { gap: 10px; }
   .agent-page.destino .agent-identity > .destino-mascot { width: 38px !important; height: 38px !important; }
 }
+
+/* grocery delivery: coming soon */
+.nav-soon { margin-left: 6px; padding: 2px 7px; border-radius: 999px; background: #FEF2E7; color: #BA611E; font: 600 10px 'Roboto', sans-serif; letter-spacing: .02em; vertical-align: 2px; }
+.coming-soon { max-width: 520px; margin: 80px auto; padding: 40px 28px; text-align: center; background: #fff; border: 1px solid #E6E6EE; border-radius: 18px; font-family: 'Roboto', sans-serif; }
+.coming-soon-icon { width: 72px; height: 72px; margin: 0 auto 16px; border-radius: 50%; background: #FEF2E7; color: #BA611E; display: grid; place-items: center; }
+.coming-soon-badge { display: inline-block; padding: 4px 12px; border-radius: 999px; background: #BA611E; color: #fff; font: 600 12px 'Roboto', sans-serif; }
+.coming-soon h2 { margin: 14px 0 8px; font: 700 24px/1.25 'Roboto', sans-serif; color: #1E1B4B; }
+.coming-soon p { margin: 0 0 22px; color: #6B6F86; font-size: 15px; line-height: 1.55; }
+.coming-soon .dw-feedback-btn { margin: 0 auto; }

@@ -28,6 +28,7 @@ const EN = {
   "stop.server": "Voice is busy right now. Please type your message, or try again in a minute.",
   "stop.other": "Voice mode stopped.",
   assistantSub: "Your travel & lifestyle assistant", giveFeedback: "Give Feedback", feedback: "Feedback", howWas: "How was your experience?", feedbackHelp: "Your feedback helps us improve Destino AI and serve you better.", addComment: "Add a comment....", submitRating: "Submit Rating: {n}", r1: "Very Bad", r2: "Bad", r3: "Okay", r4: "Good", r5: "Excellent", thanks: "Thank you for your feedback!", feedbackFail: "Could not send your feedback. Please try again.", pickRating: "Pick a rating", close: "Close", back: "Back", expand: "Full screen", shrink: "Small window",
+  comingSoon: "Coming soon", grocerySoonTitle: "Grocery delivery is coming soon", grocerySoonText: "Milk, vegetables, atta and daily needs delivered in minutes. We are getting it ready. Meanwhile, book hotels, buses and rides with Destino AI.", backToChat: "Back to chat", soonBadge: "Soon",
 };
 
 const UI = {
@@ -59,6 +60,7 @@ const UI = {
     "stop.server": "Awaaz abhi busy hai. Message likhiye, ya ek minute baad try karo.",
     "stop.other": "Awaaz mode band ho gaya.",
     assistantSub: "Aapka travel aur lifestyle assistant", giveFeedback: "Feedback dijiye", feedback: "Feedback", howWas: "Aapka experience kaisa raha?", feedbackHelp: "Aapka feedback Destino AI ko behtar banane mein madad karta hai.", addComment: "Comment likhiye....", submitRating: "Rating bhejo: {n}", r1: "Bahut bura", r2: "Bura", r3: "Theek", r4: "Achha", r5: "Bahut badhiya", thanks: "Feedback ke liye shukriya!", feedbackFail: "Feedback nahi gaya. Dobara try karo.", pickRating: "Rating chuniye", close: "Band karo", back: "Wapas", expand: "Poori screen", shrink: "Chhoti window",
+    comingSoon: "Jald aa raha hai", grocerySoonTitle: "Grocery delivery jald aa rahi hai", grocerySoonText: "Doodh, sabzi, atta aur roz ka saaman minto mein. Hum ise taiyaar kar rahe hain. Tab tak Destino AI se hotel, bus aur ride book karo.", backToChat: "Chat pe wapas", soonBadge: "Jald",
   },
   hi: {
     newChat: "नई चैट", newChatTitle: "नई चैट शुरू करें", newChatDone: "नई चैट शुरू हो गई", undo: "वापस लें",
@@ -87,6 +89,7 @@ const UI = {
     "stop.server": "आवाज़ अभी व्यस्त है। संदेश लिखें, या एक मिनट बाद कोशिश करें।",
     "stop.other": "आवाज़ मोड बंद हो गया।",
     assistantSub: "आपका यात्रा और लाइफस्टाइल सहायक", giveFeedback: "फ़ीडबैक दें", feedback: "फ़ीडबैक", howWas: "आपका अनुभव कैसा रहा?", feedbackHelp: "आपका फ़ीडबैक Destino AI को बेहतर बनाने में मदद करता है।", addComment: "टिप्पणी लिखें....", submitRating: "रेटिंग भेजें: {n}", r1: "बहुत बुरा", r2: "बुरा", r3: "ठीक", r4: "अच्छा", r5: "बहुत बढ़िया", thanks: "फ़ीडबैक के लिए धन्यवाद!", feedbackFail: "फ़ीडबैक नहीं भेजा जा सका। फिर कोशिश करें।", pickRating: "रेटिंग चुनें", close: "बंद करें", back: "वापस", expand: "पूरी स्क्रीन", shrink: "छोटी विंडो",
+    comingSoon: "जल्द आ रहा है", grocerySoonTitle: "किराना डिलीवरी जल्द आ रही है", grocerySoonText: "दूध, सब्ज़ी, आटा और रोज़ का सामान मिनटों में। हम इसे तैयार कर रहे हैं। तब तक Destino AI से होटल, बस और राइड बुक करें।", backToChat: "चैट पर वापस", soonBadge: "जल्द",
   },
   mr: {
     newChat: "नवीन चॅट", newChatTitle: "नवीन चॅट सुरू करा", newChatDone: "नवीन चॅट सुरू झाली", undo: "परत घ्या",
@@ -115,6 +118,7 @@ const UI = {
     "stop.server": "आवाज सध्या व्यस्त आहे. संदेश लिहा, किंवा एका मिनिटाने प्रयत्न करा.",
     "stop.other": "आवाज मोड बंद झाला.",
     assistantSub: "तुमचा प्रवास आणि लाइफस्टाइल सहाय्यक", giveFeedback: "अभिप्राय द्या", feedback: "अभिप्राय", howWas: "तुमचा अनुभव कसा होता?", feedbackHelp: "तुमचा अभिप्राय Destino AI सुधारायला मदत करतो.", addComment: "टिप्पणी लिहा....", submitRating: "रेटिंग पाठवा: {n}", r1: "खूप वाईट", r2: "वाईट", r3: "ठीक", r4: "चांगलं", r5: "उत्कृष्ट", thanks: "अभिप्रायाबद्दल धन्यवाद!", feedbackFail: "अभिप्राय पाठवता आला नाही. पुन्हा प्रयत्न करा.", pickRating: "रेटिंग निवडा", close: "बंद करा", back: "मागे", expand: "पूर्ण स्क्रीन", shrink: "लहान विंडो",
+    comingSoon: "लवकरच येत आहे", grocerySoonTitle: "किराणा डिलिव्हरी लवकरच येत आहे", grocerySoonText: "दूध, भाज्या, पीठ आणि रोजच्या वस्तू काही मिनिटांत. आम्ही ते तयार करत आहोत. तोपर्यंत Destino AI ने हॉटेल, बस आणि राइड बुक करा.", backToChat: "चॅटवर परत", soonBadge: "लवकरच",
   },
   bn: {
     newChat: "নতুন চ্যাট", newChatTitle: "নতুন চ্যাট শুরু করুন", newChatDone: "নতুন চ্যাট শুরু হয়েছে", undo: "ফিরিয়ে নিন",
@@ -143,6 +147,7 @@ const UI = {
     "stop.server": "কণ্ঠ এখন ব্যস্ত। মেসেজ লিখুন, বা এক মিনিট পরে চেষ্টা করুন।",
     "stop.other": "কণ্ঠ মোড বন্ধ হয়েছে।",
     assistantSub: "আপনার ভ্রমণ ও লাইফস্টাইল সহকারী", giveFeedback: "মতামত দিন", feedback: "মতামত", howWas: "আপনার অভিজ্ঞতা কেমন ছিল?", feedbackHelp: "আপনার মতামত Destino AI-কে আরও ভালো করতে সাহায্য করে।", addComment: "মন্তব্য লিখুন....", submitRating: "রেটিং পাঠান: {n}", r1: "খুব খারাপ", r2: "খারাপ", r3: "ঠিক আছে", r4: "ভালো", r5: "দারুণ", thanks: "মতামতের জন্য ধন্যবাদ!", feedbackFail: "মতামত পাঠানো যায়নি। আবার চেষ্টা করুন।", pickRating: "রেটিং বেছে নিন", close: "বন্ধ করুন", back: "ফিরে যান", expand: "পূর্ণ স্ক্রিন", shrink: "ছোট উইন্ডো",
+    comingSoon: "শিগগিরই আসছে", grocerySoonTitle: "মুদিখানা ডেলিভারি শিগগিরই আসছে", grocerySoonText: "দুধ, সবজি, আটা আর রোজকার জিনিস কয়েক মিনিটে। আমরা এটি তৈরি করছি। ততক্ষণ Destino AI দিয়ে হোটেল, বাস আর রাইড বুক করুন।", backToChat: "চ্যাটে ফিরে যান", soonBadge: "শিগগিরই",
   },
   pa: {
     newChat: "ਨਵੀਂ ਚੈਟ", newChatTitle: "ਨਵੀਂ ਚੈਟ ਸ਼ੁਰੂ ਕਰੋ", newChatDone: "ਨਵੀਂ ਚੈਟ ਸ਼ੁਰੂ ਹੋ ਗਈ", undo: "ਵਾਪਸ ਲਓ",
@@ -171,6 +176,7 @@ const UI = {
     "stop.server": "ਆਵਾਜ਼ ਹੁਣ ਰੁੱਝੀ ਹੋਈ ਹੈ। ਸੁਨੇਹਾ ਲਿਖੋ, ਜਾਂ ਇੱਕ ਮਿੰਟ ਬਾਅਦ ਕੋਸ਼ਿਸ਼ ਕਰੋ।",
     "stop.other": "ਆਵਾਜ਼ ਮੋਡ ਬੰਦ ਹੋ ਗਿਆ।",
     assistantSub: "ਤੁਹਾਡਾ ਸਫ਼ਰ ਅਤੇ ਲਾਈਫਸਟਾਈਲ ਸਹਾਇਕ", giveFeedback: "ਫੀਡਬੈਕ ਦਿਓ", feedback: "ਫੀਡਬੈਕ", howWas: "ਤੁਹਾਡਾ ਤਜਰਬਾ ਕਿਵੇਂ ਰਿਹਾ?", feedbackHelp: "ਤੁਹਾਡਾ ਫੀਡਬੈਕ Destino AI ਨੂੰ ਬਿਹਤਰ ਬਣਾਉਣ ਵਿੱਚ ਮਦਦ ਕਰਦਾ ਹੈ।", addComment: "ਟਿੱਪਣੀ ਲਿਖੋ....", submitRating: "ਰੇਟਿੰਗ ਭੇਜੋ: {n}", r1: "ਬਹੁਤ ਮਾੜਾ", r2: "ਮਾੜਾ", r3: "ਠੀਕ", r4: "ਵਧੀਆ", r5: "ਸ਼ਾਨਦਾਰ", thanks: "ਫੀਡਬੈਕ ਲਈ ਧੰਨਵਾਦ!", feedbackFail: "ਫੀਡਬੈਕ ਨਹੀਂ ਭੇਜਿਆ ਜਾ ਸਕਿਆ। ਫਿਰ ਕੋਸ਼ਿਸ਼ ਕਰੋ।", pickRating: "ਰੇਟਿੰਗ ਚੁਣੋ", close: "ਬੰਦ ਕਰੋ", back: "ਵਾਪਸ", expand: "ਪੂਰੀ ਸਕ੍ਰੀਨ", shrink: "ਛੋਟੀ ਵਿੰਡੋ",
+    comingSoon: "ਜਲਦੀ ਆ ਰਿਹਾ ਹੈ", grocerySoonTitle: "ਕਰਿਆਨਾ ਡਿਲੀਵਰੀ ਜਲਦੀ ਆ ਰਹੀ ਹੈ", grocerySoonText: "ਦੁੱਧ, ਸਬਜ਼ੀ, ਆਟਾ ਅਤੇ ਰੋਜ਼ ਦਾ ਸਾਮਾਨ ਮਿੰਟਾਂ ਵਿੱਚ। ਅਸੀਂ ਇਸਨੂੰ ਤਿਆਰ ਕਰ ਰਹੇ ਹਾਂ। ਉਦੋਂ ਤੱਕ Destino AI ਨਾਲ ਹੋਟਲ, ਬੱਸ ਅਤੇ ਰਾਈਡ ਬੁੱਕ ਕਰੋ।", backToChat: "ਚੈਟ 'ਤੇ ਵਾਪਸ", soonBadge: "ਜਲਦੀ",
   },
   gu: {
     newChat: "નવી ચેટ", newChatTitle: "નવી ચેટ શરૂ કરો", newChatDone: "નવી ચેટ શરૂ થઈ", undo: "પાછું લો",
@@ -199,6 +205,7 @@ const UI = {
     "stop.server": "અવાજ હાલ વ્યસ્ત છે. મેસેજ લખો, અથવા એક મિનિટ પછી પ્રયત્ન કરો.",
     "stop.other": "અવાજ મોડ બંધ થયો.",
     assistantSub: "તમારો પ્રવાસ અને લાઇફસ્ટાઇલ સહાયક", giveFeedback: "પ્રતિસાદ આપો", feedback: "પ્રતિસાદ", howWas: "તમારો અનુભવ કેવો રહ્યો?", feedbackHelp: "તમારો પ્રતિસાદ Destino AI ને વધુ સારું બનાવવામાં મદદ કરે છે.", addComment: "ટિપ્પણી લખો....", submitRating: "રેટિંગ મોકલો: {n}", r1: "ખૂબ ખરાબ", r2: "ખરાબ", r3: "ઠીક", r4: "સારું", r5: "ઉત્તમ", thanks: "પ્રતિસાદ બદલ આભાર!", feedbackFail: "પ્રતિસાદ મોકલી શકાયો નહીં. ફરી પ્રયત્ન કરો.", pickRating: "રેટિંગ પસંદ કરો", close: "બંધ કરો", back: "પાછા", expand: "પૂર્ણ સ્ક્રીન", shrink: "નાની વિન્ડો",
+    comingSoon: "જલ્દી આવી રહ્યું છે", grocerySoonTitle: "કરિયાણાની ડિલિવરી જલ્દી આવી રહી છે", grocerySoonText: "દૂધ, શાકભાજી, લોટ અને રોજની વસ્તુઓ મિનિટોમાં. અમે તે તૈયાર કરી રહ્યા છીએ. ત્યાં સુધી Destino AI થી હોટેલ, બસ અને રાઇડ બુક કરો.", backToChat: "ચેટ પર પાછા", soonBadge: "જલ્દી",
   },
   ta: {
     newChat: "புதிய சாட்", newChatTitle: "புதிய சாட் தொடங்கு", newChatDone: "புதிய சாட் தொடங்கியது", undo: "திரும்பப் பெறு",
@@ -227,6 +234,7 @@ const UI = {
     "stop.server": "குரல் இப்போது பிஸியாக உள்ளது. செய்தி எழுதுங்கள், அல்லது ஒரு நிமிடம் கழித்து முயற்சிக்கவும்.",
     "stop.other": "குரல் முறை நின்றது.",
     assistantSub: "உங்கள் பயண மற்றும் வாழ்க்கைமுறை உதவியாளர்", giveFeedback: "கருத்து தெரிவி", feedback: "கருத்து", howWas: "உங்கள் அனுபவம் எப்படி இருந்தது?", feedbackHelp: "உங்கள் கருத்து Destino AI-ஐ மேம்படுத்த உதவுகிறது.", addComment: "கருத்தை எழுதுங்கள்....", submitRating: "மதிப்பீடு அனுப்பு: {n}", r1: "மிக மோசம்", r2: "மோசம்", r3: "சுமார்", r4: "நன்று", r5: "அருமை", thanks: "உங்கள் கருத்துக்கு நன்றி!", feedbackFail: "கருத்தை அனுப்ப முடியவில்லை. மீண்டும் முயற்சிக்கவும்.", pickRating: "மதிப்பீட்டைத் தேர்ந்தெடுங்கள்", close: "மூடு", back: "பின்செல்", expand: "முழுத் திரை", shrink: "சிறிய சாளரம்",
+    comingSoon: "விரைவில் வருகிறது", grocerySoonTitle: "மளிகை டெலிவரி விரைவில் வருகிறது", grocerySoonText: "பால், காய்கறி, மாவு மற்றும் தினசரி பொருட்கள் சில நிமிடங்களில். நாங்கள் இதைத் தயார் செய்கிறோம். அதுவரை Destino AI மூலம் ஹோட்டல், பஸ், ரைடு புக் செய்யுங்கள்.", backToChat: "சாட்டுக்குத் திரும்பு", soonBadge: "விரைவில்",
   },
   te: {
     newChat: "కొత్త చాట్", newChatTitle: "కొత్త చాట్ ప్రారంభించండి", newChatDone: "కొత్త చాట్ మొదలైంది", undo: "వెనక్కి తీసుకోండి",
@@ -255,6 +263,7 @@ const UI = {
     "stop.server": "స్వరం ఇప్పుడు బిజీగా ఉంది. సందేశం రాయండి, లేదా ఒక నిమిషం తర్వాత ప్రయత్నించండి.",
     "stop.other": "స్వర మోడ్ ఆగిపోయింది.",
     assistantSub: "మీ ప్రయాణ మరియు జీవనశైలి సహాయకురాలు", giveFeedback: "అభిప్రాయం ఇవ్వండి", feedback: "అభిప్రాయం", howWas: "మీ అనుభవం ఎలా ఉంది?", feedbackHelp: "మీ అభిప్రాయం Destino AI ని మెరుగుపరచడానికి సహాయపడుతుంది.", addComment: "వ్యాఖ్య రాయండి....", submitRating: "రేటింగ్ పంపండి: {n}", r1: "చాలా చెడ్డది", r2: "చెడ్డది", r3: "పర్వాలేదు", r4: "బాగుంది", r5: "అద్భుతం", thanks: "మీ అభిప్రాయానికి ధన్యవాదాలు!", feedbackFail: "అభిప్రాయం పంపలేకపోయాం. మళ్ళీ ప్రయత్నించండి.", pickRating: "రేటింగ్ ఎంచుకోండి", close: "మూసివేయండి", back: "వెనక్కి", expand: "పూర్తి స్క్రీన్", shrink: "చిన్న విండో",
+    comingSoon: "త్వరలో వస్తోంది", grocerySoonTitle: "కిరాణా డెలివరీ త్వరలో వస్తోంది", grocerySoonText: "పాలు, కూరగాయలు, పిండి మరియు రోజువారీ వస్తువులు నిమిషాల్లో. మేము దీన్ని సిద్ధం చేస్తున్నాం. అప్పటివరకు Destino AI తో హోటల్, బస్, రైడ్ బుక్ చేయండి.", backToChat: "చాట్‌కు తిరిగి", soonBadge: "త్వరలో",
   },
   kn: {
     newChat: "ಹೊಸ ಚಾಟ್", newChatTitle: "ಹೊಸ ಚಾಟ್ ಪ್ರಾರಂಭಿಸಿ", newChatDone: "ಹೊಸ ಚಾಟ್ ಆರಂಭವಾಯಿತು", undo: "ಹಿಂಪಡೆಯಿರಿ",
@@ -283,6 +292,7 @@ const UI = {
     "stop.server": "ಧ್ವನಿ ಈಗ ಬ್ಯುಸಿಯಾಗಿದೆ. ಸಂದೇಶ ಬರೆಯಿರಿ, ಅಥವಾ ಒಂದು ನಿಮಿಷದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ.",
     "stop.other": "ಧ್ವನಿ ಮೋಡ್ ನಿಂತಿತು.",
     assistantSub: "ನಿಮ್ಮ ಪ್ರಯಾಣ ಮತ್ತು ಜೀವನಶೈಲಿ ಸಹಾಯಕಿ", giveFeedback: "ಪ್ರತಿಕ್ರಿಯೆ ನೀಡಿ", feedback: "ಪ್ರತಿಕ್ರಿಯೆ", howWas: "ನಿಮ್ಮ ಅನುಭವ ಹೇಗಿತ್ತು?", feedbackHelp: "ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆ Destino AI ಅನ್ನು ಉತ್ತಮಗೊಳಿಸಲು ಸಹಾಯ ಮಾಡುತ್ತದೆ.", addComment: "ಕಾಮೆಂಟ್ ಬರೆಯಿರಿ....", submitRating: "ರೇಟಿಂಗ್ ಕಳುಹಿಸಿ: {n}", r1: "ತುಂಬಾ ಕೆಟ್ಟದು", r2: "ಕೆಟ್ಟದು", r3: "ಸರಿ", r4: "ಚೆನ್ನಾಗಿದೆ", r5: "ಅತ್ಯುತ್ತಮ", thanks: "ನಿಮ್ಮ ಪ್ರತಿಕ್ರಿಯೆಗೆ ಧನ್ಯವಾದಗಳು!", feedbackFail: "ಪ್ರತಿಕ್ರಿಯೆ ಕಳುಹಿಸಲಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.", pickRating: "ರೇಟಿಂಗ್ ಆಯ್ಕೆ ಮಾಡಿ", close: "ಮುಚ್ಚಿ", back: "ಹಿಂದೆ", expand: "ಪೂರ್ಣ ಪರದೆ", shrink: "ಸಣ್ಣ ವಿಂಡೋ",
+    comingSoon: "ಶೀಘ್ರದಲ್ಲೇ ಬರುತ್ತಿದೆ", grocerySoonTitle: "ದಿನಸಿ ಡೆಲಿವರಿ ಶೀಘ್ರದಲ್ಲೇ ಬರುತ್ತಿದೆ", grocerySoonText: "ಹಾಲು, ತರಕಾರಿ, ಹಿಟ್ಟು ಮತ್ತು ದಿನನಿತ್ಯದ ವಸ್ತುಗಳು ನಿಮಿಷಗಳಲ್ಲಿ. ನಾವು ಇದನ್ನು ಸಿದ್ಧಪಡಿಸುತ್ತಿದ್ದೇವೆ. ಅಲ್ಲಿಯವರೆಗೆ Destino AI ಮೂಲಕ ಹೋಟೆಲ್, ಬಸ್, ರೈಡ್ ಬುಕ್ ಮಾಡಿ.", backToChat: "ಚಾಟ್‌ಗೆ ಹಿಂತಿರುಗಿ", soonBadge: "ಶೀಘ್ರದಲ್ಲೇ",
   },
   ml: {
     newChat: "പുതിയ ചാറ്റ്", newChatTitle: "പുതിയ ചാറ്റ് തുടങ്ങുക", newChatDone: "പുതിയ ചാറ്റ് തുടങ്ങി", undo: "തിരിച്ചെടുക്കുക",
@@ -311,6 +321,7 @@ const UI = {
     "stop.server": "ശബ്ദം ഇപ്പോൾ തിരക്കിലാണ്. സന്ദേശം എഴുതൂ, അല്ലെങ്കിൽ ഒരു മിനിറ്റ് കഴിഞ്ഞ് ശ്രമിക്കൂ.",
     "stop.other": "ശബ്ദ മോഡ് നിന്നു.",
     assistantSub: "നിങ്ങളുടെ യാത്രാ, ജീവിതശൈലി സഹായി", giveFeedback: "അഭിപ്രായം നൽകുക", feedback: "അഭിപ്രായം", howWas: "നിങ്ങളുടെ അനുഭവം എങ്ങനെയായിരുന്നു?", feedbackHelp: "നിങ്ങളുടെ അഭിപ്രായം Destino AI മെച്ചപ്പെടുത്താൻ സഹായിക്കുന്നു.", addComment: "അഭിപ്രായം എഴുതൂ....", submitRating: "റേറ്റിംഗ് അയയ്ക്കുക: {n}", r1: "വളരെ മോശം", r2: "മോശം", r3: "കുഴപ്പമില്ല", r4: "നല്ലത്", r5: "മികച്ചത്", thanks: "അഭിപ്രായത്തിന് നന്ദി!", feedbackFail: "അഭിപ്രായം അയയ്ക്കാനായില്ല. വീണ്ടും ശ്രമിക്കൂ.", pickRating: "റേറ്റിംഗ് തിരഞ്ഞെടുക്കൂ", close: "അടയ്ക്കുക", back: "തിരികെ", expand: "പൂർണ്ണ സ്ക്രീൻ", shrink: "ചെറിയ വിൻഡോ",
+    comingSoon: "ഉടൻ വരുന്നു", grocerySoonTitle: "പലചരക്ക് ഡെലിവറി ഉടൻ വരുന്നു", grocerySoonText: "പാൽ, പച്ചക്കറി, ആട്ട, ദിവസേനയുള്ള സാധനങ്ങൾ മിനിറ്റുകൾക്കുള്ളിൽ. ഞങ്ങൾ ഇത് തയ്യാറാക്കുകയാണ്. അതുവരെ Destino AI വഴി ഹോട്ടൽ, ബസ്, റൈഡ് ബുക്ക് ചെയ്യൂ.", backToChat: "ചാറ്റിലേക്ക് മടങ്ങുക", soonBadge: "ഉടൻ",
   },
 };
 

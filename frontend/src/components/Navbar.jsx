@@ -1,4 +1,5 @@
 import { Link, NavLink, useNavigate } from "react-router-dom";
+import { GROCERY_LIVE } from "../lib/features";
 import { User2, LogOut } from "lucide-react";
 import { useAuth } from "../lib/auth";
 
@@ -16,7 +17,9 @@ export default function Navbar() {
         <NavLink to="/" end className={({isActive}) => isActive ? "nav-link active" : "nav-link"} data-testid="nav-home">Home</NavLink>
         <NavLink to="/search" className={({isActive}) => isActive ? "nav-link active" : "nav-link"} data-testid="nav-search">Discover</NavLink>
         <NavLink to="/rides" className={({isActive}) => isActive ? "nav-link active" : "nav-link"} data-testid="nav-rides">Rides</NavLink>
-        <NavLink to="/grocery" className={({isActive}) => isActive ? "nav-link active" : "nav-link"} data-testid="nav-grocery">Grocery</NavLink>
+        <NavLink to="/grocery" className={({isActive}) => isActive ? "nav-link active" : "nav-link"} data-testid="nav-grocery">
+          Grocery{!GROCERY_LIVE && <span className="nav-soon" data-testid="nav-grocery-soon">Soon</span>}
+        </NavLink>
         {user && <NavLink to="/dashboard" className={({isActive}) => isActive ? "nav-link active" : "nav-link"} data-testid="nav-dashboard">My Trips</NavLink>}
       </nav>
       <div className="top-actions">

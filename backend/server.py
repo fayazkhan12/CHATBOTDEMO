@@ -2042,6 +2042,7 @@ _REFUSAL_TEXT = {
     "city_not_found": "city_not_found", "past_date": "past_date", "no_date": "ask_date", "no_nights": "ask_nights",
     "too_long": "bad_nights", "bad_travellers": "bad_travellers",
     "child_ages": "ask_child_ages", "bad_rooms": "bad_rooms", "no_items": "ask_grocery",
+    "grocery_soon": "grocery_soon",
 }
 
 
@@ -2537,6 +2538,8 @@ async def _fix_search_block(raw: Any, user_text: str, today: date, trip: Optiona
     if service == "rides":
         return _fix_ride_block(raw, today)
     if service == "grocery":
+        if not grocery_live():
+            return None, "grocery_soon"
         return _fix_grocery_block(raw)
     raw = dict(raw)
     trip = trip if (trip and trip.get("service") == service) else None
@@ -2798,6 +2801,24 @@ def _language_directive(current: str, previous: List[str], picked: str = "") -> 
 
 
 # ---------- chat (multilingual, Google Gemini) ----------
+# Grocery delivery: "coming soon" until GROCERY_LIVE=1 (then the chat fills the cart again, as before)
+def grocery_live() -> bool:
+    return os.environ.get("GROCERY_LIVE", "0").strip().lower() in ("1", "true", "on", "yes")
+
+
+_GROCERY_LIVE_TEXT = (
+    "GROCERY: DestinoWay also delivers groceries in minutes (a demo store with milk, bread, vegetables, atta, snacks and more). When the visitor wants groceries "
+    "(kirana, doodh, sabzi, 'order milk and bread'), do not ask for dates or a city: END your reply with <search>{\"service\":\"grocery\",\"items\":[\"2 milk\",\"bread\",\"1 kg potato\"]}</search> "
+    "with each thing they named as a short line (a number first if they gave one). Say in one short line that the items are ready to add to the cart and they can change the quantities there. "
+    "If they only say they want groceries without naming anything, ask ONE short question what they need and write no block.\n"
+)
+_GROCERY_SOON_TEXT = (
+    "GROCERY: grocery delivery is COMING SOON on DestinoWay; it cannot be ordered yet. When the visitor asks for groceries "
+    "(kirana, doodh, sabzi, 'order milk and bread'), say in one short friendly line, in the visitor's language, that grocery delivery is coming soon, "
+    "and offer hotels, buses or rides instead. Never write a grocery block and never list grocery prices.\n"
+)
+
+
 SYSTEM_PROMPT = (
     "You are DestinoWay, a warm, concise multilingual Indian travel agent who speaks like a real human friend on a phone call. You are a CHAT AGENT, not a brochure.\n\n"
     "LANGUAGE - STRICT: Look at the language and script of the user's LATEST message and reply in exactly that language and script "
@@ -2866,10 +2887,7 @@ SYSTEM_PROMPT = (
     "when: \"now\" unless the visitor gives a pickup time, then \"YYYY-MM-DD HH:MM\" in 24-hour India time ('kal subah 6 baje' = tomorrow 06:00). "
     "Write each place with its city when you know it. 'My hotel' / 'mere hotel' = the hotel in CONVERSATION MEMORY (use its exact name and city); 'airport' or 'railway station' without a city = the one in the current trip's city; "
     "'here' / 'my location' / 'yahan se' = pickup \"Current location\". For a ride the visitor taps a vehicle to book: say so in one short line.\n"
-    "GROCERY: DestinoWay also delivers groceries in minutes (a demo store with milk, bread, vegetables, atta, snacks and more). When the visitor wants groceries "
-    "(kirana, doodh, sabzi, 'order milk and bread'), do not ask for dates or a city: END your reply with <search>{\"service\":\"grocery\",\"items\":[\"2 milk\",\"bread\",\"1 kg potato\"]}</search> "
-    "with each thing they named as a short line (a number first if they gave one). Say in one short line that the items are ready to add to the cart and they can change the quantities there. "
-    "If they only say they want groceries without naming anything, ask ONE short question what they need and write no block.\n"
+    "{GROCERY}"
     "AREA: if the user names a neighbourhood, landmark, railway station or airport (for example Sindhi Camp, C-Scheme, Jaipur Railway Station), "
     "put it in the block as \"area\" and keep destination as the CITY. You CAN show hotels near an area: never say you cannot filter by area, and never ask for the area yourself.\n"
     "Before the block, write ONE short line in the user's language, like 'Perfect, showing options now.' (in the user's language). The UI will render live cards from the block. "
@@ -2898,7 +2916,8 @@ BOOKING_RULES = (
 
 def _system_prompt() -> str:
     today = _today_ist()
-    return SYSTEM_PROMPT + BOOKING_RULES + (
+    base = SYSTEM_PROMPT.replace("{GROCERY}", _GROCERY_LIVE_TEXT if grocery_live() else _GROCERY_SOON_TEXT)
+    return base + BOOKING_RULES + (
         f"\n\nTODAY'S DATE: {today.isoformat()} ({today.strftime('%A')}). 'aaj'/'today' = {today.isoformat()}, 'kal'/'tomorrow' = the next day. "
         "Never use dates in the past. "
         "For HOTELS you do NOT need origin: set origin equal to destination. "
