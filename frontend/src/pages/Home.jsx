@@ -166,7 +166,7 @@ const DESIGN_STARTERS = ["s0", "s3", "s2"];
 const QUICK_STARTERS = [
   { key: "s0", label: "Hotels in Jaipur", icon: Hotel },
   { key: "s1", label: "Delhi to Goa flight", icon: Plane },
-  { key: "s2", label: "Mumbai to Pune bus", icon: BusFront },
+  { key: "s2", label: "Bangalore to Chennai bus", icon: BusFront },
   { key: "s3", label: "Bike ride in Jaipur", icon: Bike },
   { key: "s4", label: "Airport cab Bangalore", icon: Car },
   { key: "s5", label: "Order milk and bread", icon: ShoppingBag },

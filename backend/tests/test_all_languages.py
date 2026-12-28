@@ -84,7 +84,7 @@ async def chat(msg, language, voice="female"):
         r = await c.post("/api/chat/stream", json={"message": msg, "language": language, "history": [], "context": {"voice": voice}})
         return r.status_code
 
-MODULES = {"hotel": "Hotels in Jaipur", "bus": "Mumbai to Pune bus", "cab": "Airport cab Bangalore", "ride": "Bike ride in Jaipur"}
+MODULES = {"hotel": "Hotels in Jaipur", "bus": "Bangalore to Chennai bus", "cab": "Airport cab Bangalore", "ride": "Bike ride in Jaipur"}
 for code, name in LANGS.items():
     for mod, msg in MODULES.items():
         seen.clear()
